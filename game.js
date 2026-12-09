@@ -92,7 +92,7 @@ FM.makeWorld = function (userTid, manager) {
 FM.newGame = function (userTid, manager) { FM.S = FM.makeWorld(userTid, manager); return FM.S; };
 
 function makeFixtures(n) {
-  const ids = [...Array(n).keys()].sort(() => Math.random() - 0.5);
+  const ids = [...Array(n).keys()]; for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
   const rounds = [];
   for (let r = 0; r < n - 1; r++) {
     const ms = [];
@@ -354,17 +354,19 @@ function ledger(S, label, amt) {
 // ---------- matchday ----------
 FM.finishMatchday = function (S, prep, res) {
   const rnd_ = S.round;
-  // 1. tick injuries/suspensions (before new ones are applied)
-  for (const p of Object.values(S.players)) { if (p.inj > 0) p.inj--; if (p.susp > 0) p.susp--; }
-  // 2. user result
-  FM.applyUserResult(S, prep, res);
-  const user = S.teams[S.user];
-  // 3. other matches
   const ms = S.fixtures[rnd_];
+  // 1. AI line-ups are picked while this round's injuries/suspensions still count
   for (const m of ms) {
     if (m === prep.fixture) continue;
-    const h = S.teams[m.h], a = S.teams[m.a];
-    aiSetup(S, h, a); aiSetup(S, a, h);
+    aiSetup(S, S.teams[m.h], S.teams[m.a]); aiSetup(S, S.teams[m.a], S.teams[m.h]);
+  }
+  // 2. tick injuries/suspensions (before new ones are applied)
+  for (const p of Object.values(S.players)) { if (p.inj > 0) p.inj--; if (p.susp > 0) p.susp--; }
+  // 3. user result, then the other matches
+  FM.applyUserResult(S, prep, res);
+  const user = S.teams[S.user];
+  for (const m of ms) {
+    if (m === prep.fixture) continue;
     FM.quickSim(S, m);
   }
   S.lastRound = ms.map(m => ({ h: m.h, a: m.a, hg: m.hg, ag: m.ag, user: m === prep.fixture }));
@@ -438,7 +440,7 @@ function endSeasonSummary(S) {
 FM.startNextSeason = function (S) {
   const all = Object.values(S.players);
   for (const p of all) {
-    p.age++;
+    p.age++; delete p.paid;
     const young = p.age <= 24, old = p.age >= 30;
     const keys = p.pos === 'GK' ? ['gk', 'phy'] : FM.ATTRS;
     for (const k of keys) {
@@ -548,7 +550,7 @@ FM.makeOffer = function (S, pid, amount) {
   user.cash = Math.round((user.cash - amount) * 100) / 100;
   ledger(S, 'Signing: ' + p.name, -amount);
   if (seller) { seller.cash += amount; removeFromTeam(S, seller, p); fillSquad(S, seller); seller.lineup = FM.autoPick(S, seller, seller.formation).ids; }
-  addToTeam(S, user, p); p.fit = Math.max(p.fit, 80);
+  addToTeam(S, user, p); p.fit = Math.max(p.fit, 80); p.paid = amount;
   addNews(S, `Signed ${p.name} (${p.pos}, ${p.ovr}) for ${FM.fmtM(amount)}.`, 'good');
   FM.save();
   return { ok: true, msg: `${p.name} has signed for you.` };
@@ -577,7 +579,8 @@ FM.toggleList = function (S, pid) { const p = S.players[pid]; p.listed = !p.list
 FM.quickSell = function (S, pid) {
   const p = S.players[pid], err = FM.canSell(S, p);
   if (err) return { ok: false, msg: err };
-  const amt = Math.round(p.value * 0.8 * 20) / 20;
+  // a quick sale never pays more than was paid for the player this season (no buy-and-flip loop)
+  const amt = Math.round(Math.min(p.value * 0.8, p.paid != null ? p.paid : Infinity) * 20) / 20;
   sellTo(S, p, -1, amt); FM.save();
   return { ok: true, msg: `${p.name} sold for ${FM.fmtM(amt)}.` };
 };
@@ -612,10 +615,16 @@ FM.answerBid = function (S, bidId, accept) {
 // ---------- save / load ----------
 const KEY = 'touchline-save-v1';
 FM.serialize = () => { if (!FM.S) return null; const s = Object.assign({}, FM.S); delete s._names; return JSON.stringify(s); };
-FM.save = function () { try { const j = FM.serialize(); if (j) localStorage.setItem(KEY, j); } catch (e) {} };
+FM.save = function () {
+  try { const j = FM.serialize(); if (j) localStorage.setItem(KEY, j); return true; }
+  catch (e) {
+    if (!FM.saveWarned && FM.toast) { FM.saveWarned = true; FM.toast('Could not save: browser storage is full or blocked. Progress will be lost on reload.'); }
+    return false;
+  }
+};
 FM.hasSave = function () { try { return !!localStorage.getItem(KEY); } catch (e) { return false; } };
 FM.load = function (json) {
-  try { const j = json || localStorage.getItem(KEY); if (!j) return false; FM.S = JSON.parse(j); return true; } catch (e) { return false; }
+  try { const j = json || localStorage.getItem(KEY); if (!j) return false; const S = JSON.parse(j); if (!S || S.v !== 1) return false; FM.S = S; return true; } catch (e) { return false; }
 };
 FM.clearSave = function () { try { localStorage.removeItem(KEY); } catch (e) {} };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

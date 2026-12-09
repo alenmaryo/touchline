@@ -164,11 +164,11 @@ class Match {
     b.px = b.x; b.py = b.y;
     for (const T of this.teams) for (const p of T.players) { p.px = p.x; p.py = p.y; }
     this.t += DT;
-    if (this.half === 1 && this.t >= this.limit1 && !(b.flight && b.flight.kind === 'shot')) {
-      this.state = 'halftime'; this.ev('ht', null, 'Half-time'); return;
+    if (this.half === 1 && this.t >= this.limit1 && !this.penPending && !(b.flight && b.flight.kind === 'shot')) {
+      this.state = 'halftime'; this.onResume = null; this.pauseT = 0; this.ev('ht', null, 'Half-time'); return;
     }
-    if (this.half === 2 && this.t >= this.limit2 && !(b.flight && b.flight.kind === 'shot')) {
-      this.state = 'ended'; this.ev('ft', null, 'Full-time'); this.endAll(); return;
+    if (this.half === 2 && this.t >= this.limit2 && !this.penPending && !(b.flight && b.flight.kind === 'shot')) {
+      this.state = 'ended'; this.onResume = null; this.pauseT = 0; this.ev('ft', null, 'Full-time'); this.endAll(); return;
     }
     this.computeRanks();
     const live = this.pauseT <= 0;
@@ -553,6 +553,7 @@ class Match {
       this.ev('save', c.side, txt, { pid: c.id });
       if (gk && Math.random() < 0.62) { this.possess(gk); gk.decT = 1.6; this.setPiece = 'goalkick'; }
       else {
+        b.x = c.side === 0 ? L - 0.8 : 0.8; // bring the ball back inside the pitch so the rebound is not read as out of play
         b.vx = (c.side ? 1 : -1) * rnd(3, 7); b.vy = rnd(-5, 5); this.lastSide = O.side;
         if (Math.random() < 0.3) { T.stats.corners++; this.ev('corner', c.side, 'Corner to ' + T.name); this.restart('corner', c.side, c.side === 0 ? L - 0.3 : 0.3, b.y < W / 2 ? 0.3 : W - 0.3); }
       }
@@ -642,8 +643,9 @@ class Match {
     taker.x = spot + (side === 0 ? -1.2 : 1.2); taker.y = W / 2; taker.vx = taker.vy = 0;
     if (gk) { gk.x = goalX + (side === 0 ? -0.6 : 0.6); gk.y = W / 2; gk.vx = gk.vy = 0; }
     const b = this.ball; b.x = spot; b.y = W / 2; b.vx = b.vy = 0;
-    this.possess(taker); this.pauseT = 3.5; this.setPiece = 'pen';
+    this.possess(taker); this.pauseT = 3.5; this.setPiece = 'pen'; this.penPending = true;
     this.onResume = () => {
+      this.penPending = false;
       const gkv = gk ? gk.gk : 35;
       const pg = clamp(0.76 * (0.9 + taker.sho / 500) / Math.pow(gkv / 70, 0.3), 0.55, 0.9);
       const r = Math.random();

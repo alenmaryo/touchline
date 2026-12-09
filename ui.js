@@ -76,7 +76,7 @@ function titleHTML() {
     <div class="acts">${FM.hasSave() ? `<button class="btn pri" data-a="continue">Continue career</button>` : ''}
     <button class="btn ${FM.hasSave() ? '' : 'pri'}" data-a="titleNew">New career</button></div></div></div>`;
 }
-A.titleNew = () => { UI.screen = 'setup'; render(); };
+A.titleNew = () => { UI.setup.armed = false; UI.screen = 'setup'; render(); };
 A.continue = () => { if (FM.load()) { enterHub(); } else toast('No save found.'); };
 
 function setupHTML() {
@@ -88,12 +88,14 @@ function setupHTML() {
   return `<div class="page" style="padding-bottom:110px"><div class="sec"><h2>New career</h2></div>
    <div class="card"><div class="micro" style="margin-bottom:6px">Your name</div><input id="mname" class="input" maxlength="24" placeholder="Manager name" value="${esc(UI.setup.name)}" autocomplete="off"></div>
    <div class="sec"><h2>Choose your club</h2></div><div class="club-pick">${rows}</div>
-   <div class="sticky-cta"><button class="btn pri block" data-a="setupGo" style="min-height:54px;font-size:18px">Start as ${esc(FM.TEAMS[UI.setup.tid].name)} manager</button></div></div>`;
+   <div class="sticky-cta"><button class="btn pri block" data-a="setupGo" style="min-height:54px;font-size:18px">${UI.setup.armed ? 'Replace saved career and start' : 'Start as ' + esc(FM.TEAMS[UI.setup.tid].name) + ' manager'}</button></div></div>`;
 }
 A.setupPick = (d) => { UI.setup.tid = +d.i; const y = scrollY; render(true); };
 A.setupGo = () => {
   const n = ($('#mname') && $('#mname').value.trim()) || 'The Gaffer';
-  UI.setup.name = n; FM.clearSave(); FM.newGame(UI.setup.tid, n); FM.save(); enterHub();
+  UI.setup.name = n;
+  if (FM.hasSave() && !UI.setup.armed) { UI.setup.armed = true; toast('This replaces your saved career. Tap again to confirm.'); render(true); return; }
+  UI.setup.armed = false; FM.newGame(UI.setup.tid, n); FM.save(); enterHub();
 };
 function enterHub() { UI.screen = 'hub'; UI.tab = 'home'; UI.sel = null; UI.sheet = null; UI.lgRound = null; routeAfter(); }
 function routeAfter() {

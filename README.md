@@ -29,7 +29,7 @@ Saves are stored in your browser's localStorage.
 - `game.js` – world, season loop, transfers, saves
 - `ui.js`, `match_ui.js` – screens and canvas match renderer
 - `boot.js` – startup
-- `tests/` – headless Node tests (`node tests/t_season.js`)
+- `tests/run.js` – assertion tests with a seeded RNG (`node tests/run.js`); `t_*.js` are stat-printing calibration scripts
 
 ## License
 
