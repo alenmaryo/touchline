@@ -1,5 +1,5 @@
 globalThis.FM=undefined;
-require('./data.js'); require('./engine.js'); require('./game.js');
+require('../data.js'); require('../engine.js'); require('../game.js');
 const FM=globalThis.FM;
 const S=FM.newGame(3,'Tester');
 console.log('squad sizes',S.teams.map(t=>t.squad.length).join(','), 'players',Object.keys(S.players).length);
