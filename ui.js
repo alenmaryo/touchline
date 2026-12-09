@@ -1,0 +1,410 @@
+(function (G) {
+'use strict';
+const FM = G.FM, D = document;
+const UI = FM.UI = { screen: 'title', tab: 'home', lg: 'table', lgRound: null, mk: { tab: 'search', grp: '', free: false, q: '', sort: 'ovr', maxPrice: 0 }, sq: { grp: '', sort: 'ovr' }, sel: null, sheet: null, setup: { tid: 3, name: '' }, m: null, ttab: 'xi' };
+const A = FM.actions = {};
+FM.sheets = {};
+const $ = (s, r) => (r || D).querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmtM = FM.fmtM;
+FM.esc = esc;
+
+const ovrCls = o => o >= 76 ? 'e' : o >= 66 ? 'g' : o >= 56 ? 'o' : '';
+const ovr = o => `<span class="ovr ${ovrCls(o)}">${o}</span>`;
+const posChip = p => `<span class="pos ${p}">${p}</span>`;
+const kit = c => `<i class="kit" style="background:${c}"></i>`;
+const dot = c => `<i class="dot" style="background:${c}"></i>`;
+const fitCls = f => f >= 80 ? '' : f >= 60 ? 'warn' : 'low';
+const bar = (v, cls) => `<span class="bar ${cls || ''}"><i style="width:${Math.max(2, Math.min(100, v))}%"></i></span>`;
+const surname = n => { const p = n.split(' '); return p.length > 1 ? p.slice(1).join(' ') : n; };
+const formChips = f => f.length ? `<span class="fm">${f.map(x => `<i class="${x}">${x}</i>`).join('')}</span>` : '<span class="mute">-</span>';
+FM.h = { ovr, posChip, kit, dot, bar, fitCls, surname, formChips, ovrCls };
+
+function toast(msg) {
+  const t = D.createElement('div'); t.className = 'toast'; t.textContent = msg; D.body.appendChild(t);
+  setTimeout(() => t.remove(), 2600);
+}
+FM.toast = toast;
+
+// ---------- icons ----------
+const ICON = {
+  home: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/>',
+  squad: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14c3 0 5 2 5 5"/>',
+  tactics: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h18"/><circle cx="12" cy="12" r="3"/><path d="M8 3v3M16 3v3M8 21v-3M16 21v-3"/>',
+  league: '<path d="M7 4h10v5a5 5 0 01-10 0V4z"/><path d="M7 6H4a3 3 0 003 4M17 6h3a3 3 0 01-3 4"/><path d="M12 14v4M8 21h8"/>',
+  market: '<path d="M4 8h13l-3-3M20 16H7l3 3"/>',
+  club: '<path d="M3 10l9-6 9 6"/><path d="M5 10v9M19 10v9M9 19v-6h6v6M3 19h18"/>'
+};
+const icon = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
+
+// ---------- render core ----------
+function render(keepScroll) {
+  const app = $('#app'), S = FM.S, y = window.scrollY;
+  if (UI.screen !== 'title' && FM.stopDemo) FM.stopDemo();
+  if (UI.screen === 'match') { FM.renderMatch(); renderSheet(); return; }
+  if (FM.stopLoop) FM.stopLoop();
+  switch (UI.screen) {
+    case 'title': app.innerHTML = titleHTML(); FM.startDemo && FM.startDemo(); break;
+    case 'setup': app.innerHTML = setupHTML(); break;
+    case 'hub': app.innerHTML = hubHTML(S); break;
+    case 'report': app.innerHTML = FM.reportScreen(); break;
+    case 'seasonEnd': app.innerHTML = seasonEndHTML(S); break;
+    case 'sacked': app.innerHTML = sackedHTML(S); break;
+  }
+  renderSheet();
+  window.scrollTo(0, keepScroll ? y : 0);
+}
+FM.render = render;
+function renderSheet() {
+  const el = $('#sheet');
+  if (!UI.sheet) { el.className = ''; el.innerHTML = ''; return; }
+  const fn = FM.sheets[UI.sheet.type];
+  el.innerHTML = `<div class="bk" data-a="closeSheet"></div><div class="pn" role="dialog" aria-modal="true">${fn(UI.sheet)}</div>`;
+  el.className = 'open';
+}
+FM.renderSheet = renderSheet;
+function openSheet(s) { UI.sheet = s; renderSheet(); }
+FM.openSheet = openSheet;
+A.closeSheet = () => { const wasManage = UI.sheet && UI.sheet.type === 'manage'; UI.sheet = null; renderSheet(); if (wasManage && FM.afterManage) FM.afterManage(); };
+
+// ---------- title / setup ----------
+function titleHTML() {
+  return `<div class="title"><canvas id="demo"></canvas>
+    <div><div class="micro acc">A football management sim</div>
+    <h1>TOUCH<br><span>LINE</span></h1>
+    <p>Pick a club, set the shape, and watch every match unfold live on the pitch. Manage squad, tactics, transfers and a board that is always counting.</p>
+    <div class="acts">${FM.hasSave() ? `<button class="btn pri" data-a="continue">Continue career</button>` : ''}
+    <button class="btn ${FM.hasSave() ? '' : 'pri'}" data-a="titleNew">New career</button></div></div></div>`;
+}
+A.titleNew = () => { UI.screen = 'setup'; render(); };
+A.continue = () => { if (FM.load()) { enterHub(); } else toast('No save found.'); };
+
+function setupHTML() {
+  const rows = FM.TEAMS.map((t, i) => {
+    const sel = UI.setup.tid === i;
+    const exp = ['Title challenge', 'Title challenge', 'Top-four finish', 'Top-four finish', 'Mid-table finish', 'Mid-table finish', 'Mid-table finish', 'Mid-table finish', 'Avoid the bottom places', 'Avoid the bottom places', 'Avoid the bottom places', 'Avoid the bottom places'][i];
+    return `<button class="club-opt ${sel ? 'on' : ''}" data-a="setupPick" data-i="${i}">${kit(t.c1)}<div class="sp"><div class="nm">${esc(t.name)}</div><div class="sub">${exp} · Budget ${fmtM(Math.round((6 + t.rep * 2.2) * 10) / 10)}</div></div><div style="text-align:right"><div class="micro">Squad</div><b class="num" style="font-size:20px">${t.q}</b></div></button>`;
+  }).join('');
+  return `<div class="page" style="padding-bottom:110px"><div class="sec"><h2>New career</h2></div>
+   <div class="card"><div class="micro" style="margin-bottom:6px">Your name</div><input id="mname" class="input" maxlength="24" placeholder="Manager name" value="${esc(UI.setup.name)}" autocomplete="off"></div>
+   <div class="sec"><h2>Choose your club</h2></div><div class="club-pick">${rows}</div>
+   <div class="sticky-cta"><button class="btn pri block" data-a="setupGo" style="min-height:54px;font-size:18px">Start as ${esc(FM.TEAMS[UI.setup.tid].name)} manager</button></div></div>`;
+}
+A.setupPick = (d) => { UI.setup.tid = +d.i; const y = scrollY; render(true); };
+A.setupGo = () => {
+  const n = ($('#mname') && $('#mname').value.trim()) || 'The Gaffer';
+  UI.setup.name = n; FM.clearSave(); FM.newGame(UI.setup.tid, n); FM.save(); enterHub();
+};
+function enterHub() { UI.screen = 'hub'; UI.tab = 'home'; UI.sel = null; UI.sheet = null; UI.lgRound = null; routeAfter(); }
+function routeAfter() {
+  const S = FM.S;
+  if (S.phase === 'seasonEnd') UI.screen = 'seasonEnd';
+  else if (S.phase === 'sacked') UI.screen = 'sacked';
+  else UI.screen = 'hub';
+  render();
+}
+FM.routeAfter = routeAfter;
+
+// ---------- hub shell ----------
+function hubHTML(S) {
+  const T = S.teams[S.user];
+  let body = '';
+  switch (UI.tab) {
+    case 'home': body = homeHTML(S, T); break;
+    case 'squad': body = squadHTML(S, T); break;
+    case 'tactics': body = tacticsHTML(S, T); break;
+    case 'league': body = leagueHTML(S); break;
+    case 'market': body = marketHTML(S, T); break;
+    case 'club': body = clubHTML(S, T); break;
+  }
+  const bids = S.inbox.length;
+  const bad = T.lineup.filter(id => id == null || !FM.avail(S.players[id])).length;
+  const tabs = [['home', 'Home'], ['squad', 'Squad'], ['tactics', 'Tactics'], ['league', 'League'], ['market', 'Market'], ['club', 'Club']];
+  const nf = FM.nextFixture(S);
+  return `<header class="top">
+    <div class="club">${dot(T.c1)}<span>${esc(T.short)}</span></div>
+    <div class="meta"><b>Season ${S.season} · Matchday ${Math.min(S.round + 1, FM.ROUNDS)}/${FM.ROUNDS}</b>${esc(S.manager)} · ${fmtM(T.cash)}</div>
+    ${nf ? `<button class="btn pri sm" data-a="play">Play</button>` : ''}
+  </header>
+  <main class="page">${body}</main>
+  <nav class="tabbar" aria-label="Main">${tabs.map(([k, l]) => `<button class="${UI.tab === k ? 'on' : ''}" data-a="nav" data-t="${k}" aria-label="${l}">${icon(k)}<span>${l}</span>${k === 'market' && bids ? `<i class="badge">${bids}</i>` : ''}${k === 'tactics' && bad ? `<i class="badge">${bad}</i>` : ''}</button>`).join('')}</nav>`;
+}
+A.nav = (d) => { UI.tab = d.t; UI.sel = null; render(); };
+
+// ---------- home ----------
+function homeHTML(S, T) {
+  const nf = FM.nextFixture(S);
+  const tab = FM.table(S), me = tab.find(r => r.id === S.user);
+  let h = '';
+  if (nf) {
+    const m = nf.m, home = m.h === S.user, opp = S.teams[home ? m.a : m.h];
+    const orow = tab.find(r => r.id === opp.id);
+    const mine = FM.teamRating(S, T), theirs = FM.autoPick(S, opp, opp.formation).score;
+    const tot = mine + theirs, star = opp.squad.map(id => S.players[id]).sort((a, b) => b.ovr - a.ovr)[0];
+    const bad = T.lineup.map((id, i) => id == null ? null : S.players[id]).filter(p => p && !FM.avail(p));
+    h += `<section class="card next"><div class="micro">Matchday ${nf.round + 1} · ${home ? 'Home' : 'Away'}</div>
+      <div class="vs"><div class="tm">${kit(home ? T.c1 : opp.c1)}<b>${esc(home ? T.short : opp.short)}</b></div><div class="mid">vs</div><div class="tm">${kit(home ? opp.c1 : T.c1)}<b>${esc(home ? opp.short : T.short)}</b></div></div>
+      <div style="text-align:center;font-size:15px;margin-bottom:8px"><b>${esc(opp.name)}</b> <span class="mute">· ${orow.pos}${['th','st','nd','rd'][(orow.pos % 10 < 4 && (orow.pos < 11 || orow.pos > 13)) ? orow.pos % 10 : 0]} · ${orow.pts} pts</span></div>
+      <div class="cmp"><b class="num">${mine.toFixed(1)}</b><div class="tr"><i style="width:${mine / tot * 100}%;background:var(--acc)"></i><i style="width:${theirs / tot * 100}%;background:#5a6f62"></i></div><b class="num" style="text-align:right">${theirs.toFixed(1)}</b></div>
+      <div class="row" style="justify-content:space-between;font-size:13px;color:var(--mute);margin-bottom:12px"><span>Your XI</span><span>Opponent form ${formChips(orow.form)}</span><span>Their XI</span></div>
+      ${star ? `<div style="font-size:13px;color:var(--mute);margin-bottom:12px">Danger man: <b style="color:var(--ink)">${esc(star.name)}</b> ${posChip(star.pos)} ${star.ovr}</div>` : ''}
+      ${bad.length ? `<div class="alert bad" style="margin-bottom:12px"><div class="sp">${bad.length} unavailable in your XI (${esc(bad.map(p => surname(p.name)).join(', '))})</div><button class="btn sm" data-a="autofix">Auto-fix</button></div>` : ''}
+      <div class="row"><button class="btn pri sp" data-a="play" style="min-height:52px;font-size:17px">Play match</button><button class="btn" data-a="simInstant" style="min-height:52px">Sim</button></div>
+    </section>`;
+  }
+  h += `<section><div class="sec"><h2>Standing</h2><span class="micro">Board confidence ${Math.round(S.board)}%</span></div>
+    <div class="card flush" style="margin-top:8px">${miniTable(S, tab)}</div>
+    <div class="card" style="margin-top:10px"><div class="row"><span class="micro">Board</span>${bar(S.board, S.board < 25 ? 'low' : S.board < 45 ? 'warn' : '')}<span class="num mute" style="font-size:13px">${Math.round(S.board)}%</span></div><div class="mute" style="font-size:13px;margin-top:6px">Expectation: ${FM.expectation(S, S.user)}</div></div></section>`;
+  if (S.lastRound.length) {
+    h += `<section><div class="sec"><h2>Last matchday</h2></div><div class="card flush" style="margin-top:8px">${S.lastRound.map(r => {
+      const H = S.teams[r.h], Aw = S.teams[r.a];
+      return `<div class="row" style="padding:10px 14px;border-top:1px solid var(--line);${r.user ? 'background:rgba(255,194,51,.09)' : ''}"><span class="sp" style="text-align:right;font-weight:${r.user && r.h === S.user ? 800 : 500}">${esc(H.name)}</span><b class="num" style="font-family:var(--disp);font-size:22px;min-width:56px;text-align:center">${r.hg} - ${r.ag}</b><span class="sp" style="font-weight:${r.user && r.a === S.user ? 800 : 500}">${esc(Aw.name)}</span></div>`;
+    }).join('').replace('border-top:1px solid var(--line);', '')}</div></section>`;
+  }
+  const inj = T.squad.map(id => S.players[id]).filter(p => p.inj > 0 || p.susp > 0);
+  if (inj.length) h += `<section><div class="sec"><h2>Unavailable</h2></div><div class="card" style="margin-top:8px;display:flex;flex-direction:column;gap:8px">${inj.map(p => `<div class="row">${posChip(p.pos)}<b class="sp">${esc(p.name)}</b>${p.inj > 0 ? `<span class="pill bad">INJ ${p.inj}</span>` : ''}${p.susp > 0 ? `<span class="pill bad">BAN ${p.susp}</span>` : ''}</div>`).join('')}</div></section>`;
+  if (S.news.length) h += `<section><div class="sec"><h2>News</h2></div><div class="card" style="margin-top:8px;display:flex;flex-direction:column;gap:10px">${S.news.slice(0, 6).map(n => `<div style="font-size:14px"><span class="micro" style="margin-right:8px;color:${n.type === 'bad' ? 'var(--bad)' : n.type === 'good' ? 'var(--good)' : n.type === 'warn' ? 'var(--acc)' : 'var(--mute)'}">MD${n.r + 1}</span>${esc(n.text)}</div>`).join('')}</div></section>`;
+  return h;
+}
+function miniTable(S, tab) {
+  const i = tab.findIndex(r => r.id === S.user);
+  const from = Math.max(0, Math.min(tab.length - 5, i - 2));
+  const rows = tab.slice(from, from + 5);
+  return `<table class="tbl"><thead><tr><th>#</th><th>Club</th><th>P</th><th>GD</th><th>Pts</th></tr></thead><tbody>${rows.map(r => `<tr class="${r.id === S.user ? 'me' : ''}"><td>${r.pos}</td><td><div class="tn">${dot(S.teams[r.id].c1)}${esc(S.teams[r.id].name)}</div></td><td>${r.p}</td><td>${r.gd > 0 ? '+' : ''}${r.gd}</td><td><b>${r.pts}</b></td></tr>`).join('')}</tbody></table>`;
+}
+A.autofix = () => { const S = FM.S, T = S.teams[S.user]; const n = FM.fixLineup(S, T); FM.save(); toast(n ? 'Lineup fixed.' : 'Lineup is fine.'); render(true); };
+
+// ---------- squad ----------
+function statusPills(p, T) {
+  let s = '';
+  if (p.inj > 0) s += `<span class="pill bad">INJ ${p.inj}</span>`;
+  if (p.susp > 0) s += `<span class="pill bad">BAN ${p.susp}</span>`;
+  if (p.listed) s += `<span class="pill acc">FOR SALE</span>`;
+  if (T && T.lineup.includes(p.id)) s += `<span class="pill good">XI</span>`;
+  return s;
+}
+function squadHTML(S, T) {
+  let pl = FM.squadOf(S, T);
+  if (UI.sq.grp) pl = pl.filter(p => FM.GROUP[p.pos] === UI.sq.grp);
+  const key = UI.sq.sort;
+  pl.sort((a, b) => key === 'pos' ? FM.POS_ORDER.indexOf(a.pos) - FM.POS_ORDER.indexOf(b.pos) || b.ovr - a.ovr : key === 'age' ? a.age - b.age : key === 'fit' ? b.fit - a.fit : key === 'form' ? b.form - a.form : b.ovr - a.ovr);
+  const grp = (v, l) => `<button class="chip ${UI.sq.grp === v ? 'on' : ''}" data-a="sqgrp" data-v="${v}">${l}</button>`;
+  const srt = (v, l) => `<button class="${UI.sq.sort === v ? 'on' : ''}" data-a="sqsort" data-v="${v}">${l}</button>`;
+  return `<div class="sec"><h2>Squad</h2><span class="micro">${pl.length} players · Wages ${fmtM(FM.wageBill(S, T))}/match</span></div>
+   <div class="chips">${grp('', 'All')}${grp('GK', 'GK')}${grp('DEF', 'DEF')}${grp('MID', 'MID')}${grp('FWD', 'FWD')}</div>
+   <div class="seg">${srt('ovr', 'OVR')}${srt('pos', 'Pos')}${srt('age', 'Age')}${srt('fit', 'Fit')}${srt('form', 'Form')}</div>
+   <div class="card flush plist">${pl.map(p => `<button class="pl ${!FM.avail(p) ? 'dim' : ''}" data-a="player" data-id="${p.id}"><span class="n">${p.num}</span><div><div class="nm">${esc(p.name)} ${statusPills(p, T)}</div><div class="sl">${posChip(p.pos)}<span>${p.age}y</span><span class="row" style="gap:4px">Fit ${bar(p.fit, fitCls(p.fit))}</span><span>Form ${p.form.toFixed(1)}</span></div></div><div class="rt">${ovr(p.ovr)}</div></button>`).join('')}</div>`;
+}
+A.sqgrp = d => { UI.sq.grp = d.v; render(true); };
+A.sqsort = d => { UI.sq.sort = d.v; render(true); };
+A.player = d => openSheet({ type: 'player', id: +d.id });
+
+FM.sheets.player = function (s) {
+  const S = FM.S, p = S.players[s.id]; if (!p) return '';
+  const T = S.teams[S.user], mine = p.tid === S.user;
+  const keys = p.pos === 'GK' ? [['gk', 'GK'], ['phy', 'PHY'], ['pas', 'PAS'], ['pac', 'PAC']] : [['pac', 'PAC'], ['sho', 'SHO'], ['pas', 'PAS'], ['dri', 'DRI'], ['def', 'DEF'], ['phy', 'PHY']];
+  const st = p.stats, club = p.tid >= 0 ? S.teams[p.tid].name : 'Free agent';
+  return `<div class="hd"><div class="sp"><h2>${esc(p.name)}</h2><div class="mute" style="font-size:14px">${posChip(p.pos)} &nbsp;${p.age} years · ${esc(club)}</div></div><button class="x" data-a="closeSheet" aria-label="Close">×</button></div>
+   <div class="row" style="align-items:flex-end;gap:18px;margin:6px 0 10px"><div><div class="micro">Overall</div><div class="big-ovr acc">${p.ovr}</div></div><div><div class="micro">Potential</div><div class="big-ovr" style="color:var(--mute)">${p.pot}</div></div><div class="sp"></div><div style="text-align:right"><div class="micro">Value</div><b class="num" style="font-size:20px">${fmtM(p.value)}</b><div class="mute" style="font-size:12px">Wage ${fmtM(p.wage)}/match</div></div></div>
+   ${keys.map(([k, l]) => `<div class="att"><span class="micro">${l}</span>${bar(p[k], p[k] >= 75 ? '' : p[k] >= 55 ? 'blue' : 'warn')}<b class="num">${p[k]}</b></div>`).join('')}
+   <div class="grid2" style="margin:12px 0"><div class="card"><div class="micro">Condition</div><div class="row" style="margin-top:6px">${bar(p.fit, fitCls(p.fit))}<b class="num">${p.fit}%</b></div><div class="mute" style="font-size:12px;margin-top:6px">Form ${p.form.toFixed(1)} ${p.inj > 0 ? '· Injured ' + p.inj : ''}${p.susp > 0 ? '· Banned ' + p.susp : ''}</div></div>
+   <div class="card"><div class="micro">This season</div><div class="num" style="font-size:15px;margin-top:6px"><b>${st.apps}</b> apps · <b>${st.goals}</b> goals · <b>${st.assists}</b> ast</div><div class="mute" style="font-size:12px;margin-top:6px">Avg rating ${st.apps ? (st.rsum / st.apps).toFixed(2) : '-'}</div></div></div>
+   ${mine ? `<div class="row"><button class="btn sp" data-a="listp" data-id="${p.id}">${p.listed ? 'Remove from sale list' : 'List for sale'}</button><button class="btn bad" data-a="quicksell" data-id="${p.id}">Sell now ${fmtM(Math.round(p.value * 0.8 * 20) / 20)}</button></div>`
+     : `<button class="btn pri block" data-a="offer" data-id="${p.id}">Make an offer · asking ${fmtM(FM.askPrice(S, p))}</button>`}`;
+};
+A.listp = d => { FM.toggleList(FM.S, +d.id); renderSheet(); render(true); renderSheet(); };
+A.quicksell = d => { const r = FM.quickSell(FM.S, +d.id); toast(r.msg); if (r.ok) { UI.sheet = null; } render(true); };
+
+// ---------- tactics ----------
+const PITCH_SVG = `<svg viewBox="0 0 68 105" preserveAspectRatio="none" fill="none" stroke="rgba(255,255,255,.55)" stroke-width=".4"><rect x=".3" y=".3" width="67.4" height="104.4"/><path d="M0 52.5H68"/><circle cx="34" cy="52.5" r="9.15"/><circle cx="34" cy="52.5" r=".5" fill="rgba(255,255,255,.6)"/><rect x="13.84" y=".3" width="40.32" height="16.5"/><rect x="24.84" y=".3" width="18.32" height="5.5"/><rect x="13.84" y="88.2" width="40.32" height="16.5"/><rect x="24.84" y="99.2" width="18.32" height="5.5"/><path d="M26.69 16.8A9.15 9.15 0 0 0 41.31 16.8"/><path d="M26.69 88.2A9.15 9.15 0 0 0 41.31 88.2"/><circle cx="34" cy="11" r=".5" fill="rgba(255,255,255,.6)"/><circle cx="34" cy="94" r=".5" fill="rgba(255,255,255,.6)"/></svg>`;
+function tacticsHTML(S, T) {
+  const slots = FM.FORMATIONS[T.formation];
+  const seg = (k, vals) => `<div><div class="micro" style="margin-bottom:5px">${vals.label}</div><div class="seg">${vals.opts.map(([v, l]) => `<button class="${T.tactics[k] === v ? 'on' : ''}" data-a="tac" data-k="${k}" data-v="${v}">${l}</button>`).join('')}</div></div>`;
+  const chips = slots.map((s, i) => {
+    const id = T.lineup[i], p = id != null ? S.players[id] : null;
+    if (!p) return `<button class="tchip" style="left:${s[2] * 100}%;top:${(1 - s[1]) * 100}%" data-a="slot" data-i="${i}"><span class="c" style="background:#0b1510">+</span><span class="l">${s[0]}</span></button>`;
+    const c = FM.compat(p.pos, s[0]);
+    const sel = UI.sel && UI.sel.k === 'slot' && UI.sel.i === i;
+    return `<button class="tchip ${sel ? 'sel' : ''} ${!FM.avail(p) ? 'out' : ''}" style="left:${s[2] * 100}%;top:${(1 - s[1]) * 100}%" data-a="slot" data-i="${i}"><span class="c ${c >= 1 ? '' : c >= .85 ? 'mid' : 'far'}" style="background:${T.c1};color:${FM.h.contrast ? FM.h.contrast(T.c1) : '#fff'}">${p.num}</span><span class="l">${esc(surname(p.name))}</span><span class="o">${p.ovr}</span></button>`;
+  }).join('');
+  const inXI = new Set(T.lineup);
+  const bench = FM.squadOf(S, T).filter(p => !inXI.has(p.id)).sort((a, b) => FM.POS_ORDER.indexOf(a.pos) - FM.POS_ORDER.indexOf(b.pos) || b.ovr - a.ovr);
+  const xi = T.lineup.filter(id => id != null).map(id => S.players[id]);
+  const avgFit = xi.length ? Math.round(xi.reduce((a, p) => a + p.fit, 0) / xi.length) : 0;
+  return `<div class="sec"><h2>Tactics</h2><span class="micro">XI rating <b class="acc num">${FM.teamRating(S, T).toFixed(1)}</b> · Fitness ${avgFit}%</span></div>
+   <div class="chips">${Object.keys(FM.FORMATIONS).map(k => `<button class="chip ${T.formation === k ? 'on' : ''}" data-a="formation" data-k="${k}">${k}</button>`).join('')}</div>
+   <div class="tpitch">${PITCH_SVG}${chips}</div>
+   <div class="mute" style="font-size:12.5px;text-align:center">Tap a player, then another player or a reserve to swap. Amber or red ring means out of position.</div>
+   <div class="row"><button class="btn sp" data-a="autopick">Auto-pick best XI</button></div>
+   <div class="card" style="display:flex;flex-direction:column;gap:12px">
+    ${seg('mentality', { label: 'Mentality', opts: [[-1, 'Defensive'], [0, 'Balanced'], [1, 'Attacking']] })}
+    ${seg('tempo', { label: 'Tempo', opts: [[-1, 'Slow'], [0, 'Normal'], [1, 'Fast']] })}
+    ${seg('press', { label: 'Pressing', opts: [[0, 'Low'], [1, 'Medium'], [2, 'High']] })}
+    ${seg('width', { label: 'Width', opts: [[-1, 'Narrow'], [0, 'Normal'], [1, 'Wide']] })}
+   </div>
+   <div class="sec"><h2>Reserves</h2><span class="micro">${bench.length} players</span></div>
+   <div class="card flush plist">${bench.map(p => `<button class="pl ${UI.sel && UI.sel.k === 'bench' && UI.sel.id === p.id ? 'sel' : ''} ${!FM.avail(p) ? 'dim' : ''}" data-a="bench" data-id="${p.id}"><span class="n">${p.num}</span><div><div class="nm">${esc(p.name)} ${statusPills(p, null)}</div><div class="sl">${posChip(p.pos)}<span>${p.age}y</span><span class="row" style="gap:4px">Fit ${bar(p.fit, fitCls(p.fit))}</span><span>Form ${p.form.toFixed(1)}</span></div></div><div class="rt">${ovr(p.ovr)}</div></button>`).join('')}</div>`;
+}
+FM.h.contrast = c => { const v = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); return (v[0] * 299 + v[1] * 587 + v[2] * 114) / 1000 > 150 ? '#0b1510' : '#fff'; };
+A.formation = d => { const S = FM.S, T = S.teams[S.user]; FM.setFormation(S, T, d.k); UI.sel = null; FM.save(); render(true); };
+A.tac = d => { const S = FM.S, T = S.teams[S.user]; T.tactics[d.k] = +d.v; FM.save(); render(true); };
+A.autopick = () => { const S = FM.S, T = S.teams[S.user]; T.lineup = FM.autoPick(S, T, T.formation).ids; UI.sel = null; FM.save(); toast('Best available XI selected.'); render(true); };
+A.slot = d => {
+  const S = FM.S, T = S.teams[S.user], i = +d.i, sel = UI.sel;
+  if (!sel) { UI.sel = { k: 'slot', i }; }
+  else if (sel.k === 'slot') { if (sel.i !== i) { const t = T.lineup[i]; T.lineup[i] = T.lineup[sel.i]; T.lineup[sel.i] = t; FM.save(); } UI.sel = null; }
+  else { T.lineup[i] = sel.id; UI.sel = null; FM.save(); }
+  render(true);
+};
+A.bench = d => {
+  const S = FM.S, T = S.teams[S.user], id = +d.id, sel = UI.sel;
+  if (sel && sel.k === 'slot') { T.lineup[sel.i] = id; UI.sel = null; FM.save(); }
+  else if (sel && sel.k === 'bench' && sel.id === id) UI.sel = null;
+  else UI.sel = { k: 'bench', id };
+  render(true);
+};
+
+// ---------- league ----------
+function leagueHTML(S) {
+  const tabs = [['table', 'Table'], ['fixtures', 'Fixtures'], ['stats', 'Stats']];
+  let body = '';
+  const tab = FM.table(S);
+  if (UI.lg === 'table') {
+    body = `<div class="card flush scroll-x"><table class="tbl"><thead><tr><th>#</th><th>Club</th><th>P</th><th class="hide-s">W</th><th class="hide-s">D</th><th class="hide-s">L</th><th>GD</th><th>Pts</th><th class="hide-s">Form</th></tr></thead><tbody>${tab.map(r => `<tr class="${r.id === S.user ? 'me' : ''}"><td>${r.pos}</td><td><div class="tn">${dot(S.teams[r.id].c1)}${esc(S.teams[r.id].name)}</div></td><td>${r.p}</td><td class="hide-s">${r.w}</td><td class="hide-s">${r.d}</td><td class="hide-s">${r.l}</td><td>${r.gd > 0 ? '+' : ''}${r.gd}</td><td><b>${r.pts}</b></td><td class="hide-s">${formChips(r.form)}</td></tr>`).join('')}</tbody></table></div>`;
+  } else if (UI.lg === 'fixtures') {
+    const r = UI.lgRound == null ? Math.min(S.round, FM.ROUNDS - 1) : UI.lgRound;
+    body = `<div class="row"><button class="btn sm" data-a="lground" data-d="-1" ${r <= 0 ? 'disabled' : ''}>‹</button><div class="sp" style="text-align:center"><b style="font-family:var(--disp);font-size:22px">MATCHDAY ${r + 1}</b></div><button class="btn sm" data-a="lground" data-d="1" ${r >= FM.ROUNDS - 1 ? 'disabled' : ''}>›</button></div>
+    <div class="card flush">${S.fixtures[r].map((m, i) => {
+      const H = S.teams[m.h], Aw = S.teams[m.a], mine = m.h === S.user || m.a === S.user;
+      return `<button class="pl" style="grid-template-columns:1fr auto 1fr;${mine ? 'background:rgba(255,194,51,.09)' : ''}" data-a="fixture" data-r="${r}" data-i="${i}" ${m.done ? '' : 'disabled'}><span style="text-align:right;font-weight:${m.h === S.user ? 800 : 500}">${esc(H.name)}</span><b class="num" style="font-family:var(--disp);font-size:22px;min-width:64px;text-align:center">${m.done ? `${m.hg} - ${m.ag}` : '<span class="mute">v</span>'}</b><span style="font-weight:${m.a === S.user ? 800 : 500}">${esc(Aw.name)}</span></button>`;
+    }).join('')}</div><div class="mute" style="font-size:12.5px;text-align:center">Tap a played match for the scorers${''}.</div>`;
+  } else {
+    const sc = FM.scorers(S, 'goals'), as = FM.scorers(S, 'assists');
+    const lst = (arr, key) => arr.length ? arr.map((p, i) => `<div class="row" style="padding:9px 14px;border-top:${i ? '1px solid var(--line)' : '0'};${p.tid === S.user ? 'background:rgba(255,194,51,.09)' : ''}"><span class="mute num" style="width:18px">${i + 1}</span>${dot(S.teams[p.tid].c1)}<span class="sp"><b>${esc(p.name)}</b> <span class="mute" style="font-size:12.5px">${esc(S.teams[p.tid].short)}</span></span><b class="num" style="font-size:18px">${p.stats[key]}</b></div>`).join('') : '<div class="mute" style="padding:14px">Nothing yet.</div>';
+    body = `<div class="sec"><h2>Top scorers</h2></div><div class="card flush">${lst(sc, 'goals')}</div><div class="sec"><h2>Top assists</h2></div><div class="card flush">${lst(as, 'assists')}</div>`;
+  }
+  return `<div class="sec"><h2>League</h2><span class="micro">Season ${S.season}</span></div><div class="seg">${tabs.map(([k, l]) => `<button class="${UI.lg === k ? 'on' : ''}" data-a="lgtab" data-v="${k}">${l}</button>`).join('')}</div>${body}`;
+}
+A.lgtab = d => { UI.lg = d.v; render(true); };
+A.lground = d => { const S = FM.S; const r = UI.lgRound == null ? Math.min(S.round, FM.ROUNDS - 1) : UI.lgRound; UI.lgRound = Math.max(0, Math.min(FM.ROUNDS - 1, r + +d.d)); render(true); };
+A.fixture = d => openSheet({ type: 'fixture', r: +d.r, i: +d.i });
+FM.sheets.fixture = function (s) {
+  const S = FM.S, m = S.fixtures[s.r][s.i], H = S.teams[m.h], Aw = S.teams[m.a];
+  const line = x => `<div>${esc(surname(S.players[x.pid] ? S.players[x.pid].name : '?'))} <span class="mute">${esc(x.min)}'</span></div>`;
+  const rep = S.reports[S.season + ':' + s.r];
+  return `<div class="hd"><h2>Matchday ${s.r + 1}</h2><button class="x" data-a="closeSheet" aria-label="Close">×</button></div>
+   <div class="hero-score"><div class="tn">${kit(H.c1)}${esc(H.short)}</div><div class="s">${m.hg}-${m.ag}</div><div class="tn">${kit(Aw.c1)}${esc(Aw.short)}</div></div>
+   <div class="scorers"><div>${m.sc.filter(x => x.side === 0).map(line).join('') || '&nbsp;'}</div><div>${m.sc.filter(x => x.side === 1).map(line).join('') || '&nbsp;'}</div></div>
+   ${rep ? `<button class="btn block" style="margin-top:14px" data-a="viewReport" data-r="${s.r}">Full match report</button>` : ''}`;
+};
+A.viewReport = d => { const S = FM.S; openSheet({ type: 'report', key: S.season + ':' + d.r }); };
+
+// ---------- market ----------
+function marketHTML(S, T) {
+  const tabs = [['search', 'Search'], ['bids', 'Bids' + (S.inbox.length ? ' (' + S.inbox.length + ')' : '')], ['sale', 'For sale']];
+  let body = '';
+  if (UI.mk.tab === 'search') {
+    const g = (v, l) => `<button class="chip ${UI.mk.grp === v ? 'on' : ''}" data-a="mkgrp" data-v="${v}">${l}</button>`;
+    body = `<input id="mkq" class="input" type="search" placeholder="Search by name" value="${esc(UI.mk.q)}" autocomplete="off">
+     <div class="chips">${g('', 'All')}${g('GK', 'GK')}${g('DEF', 'DEF')}${g('MID', 'MID')}${g('FWD', 'FWD')}<button class="chip ${UI.mk.free ? 'on' : ''}" data-a="mkfree">Free agents</button></div>
+     <div class="row"><div class="seg sp">${[['ovr', 'OVR'], ['pot', 'Potential'], ['price', 'Price'], ['age', 'Age']].map(([v, l]) => `<button class="${UI.mk.sort === v ? 'on' : ''}" data-a="mksort" data-v="${v}">${l}</button>`).join('')}</div></div>
+     <div class="row"><span class="micro">Max price</span><div class="seg sp">${[[0, 'Any'], [5, '€5M'], [15, '€15M'], [40, '€40M']].map(([v, l]) => `<button class="${UI.mk.maxPrice === v ? 'on' : ''}" data-a="mkprice" data-v="${v}">${l}</button>`).join('')}</div></div>
+     <div class="card flush plist" id="mklist">${marketList(S)}</div>`;
+  } else if (UI.mk.tab === 'bids') {
+    body = S.inbox.length ? `<div class="card flush plist">${S.inbox.map(b => {
+      const p = S.players[b.pid], F = S.teams[b.from];
+      return `<div style="padding:12px 14px;border-top:1px solid var(--line)"><div class="row"><span>${dot(F.c1)}</span><b class="sp">${esc(F.name)}</b><b class="num acc" style="font-size:18px">${fmtM(b.amount)}</b></div><div class="mute" style="font-size:13px;margin:4px 0 8px">for ${esc(p.name)} ${posChip(p.pos)} ${p.ovr} OVR · value ${fmtM(p.value)} · expires in ${b.exp - S.round} matchdays</div><div class="row"><button class="btn pri sp" data-a="bid" data-id="${b.id}" data-v="1">Accept</button><button class="btn sp" data-a="bid" data-id="${b.id}" data-v="0">Reject</button></div></div>`;
+    }).join('')}</div>` : `<div class="card mute">No bids right now. List players for sale from the squad screen to attract offers.</div>`;
+  } else {
+    const L = FM.squadOf(S, T).filter(p => p.listed);
+    body = L.length ? `<div class="card flush plist">${L.map(p => `<button class="pl" data-a="player" data-id="${p.id}"><span class="n">${p.num}</span><div><div class="nm">${esc(p.name)}</div><div class="sl">${posChip(p.pos)}<span>${p.age}y</span><span>Value ${fmtM(p.value)}</span></div></div><div class="rt">${ovr(p.ovr)}</div></button>`).join('')}</div>` : `<div class="card mute">You have nobody listed. Open a player in your squad and choose "List for sale".</div>`;
+  }
+  return `<div class="sec"><h2>Transfers</h2><span class="micro">Budget <b class="acc num">${fmtM(T.cash)}</b> · Squad ${T.squad.length}/28</span></div>
+   <div class="seg">${tabs.map(([k, l]) => `<button class="${UI.mk.tab === k ? 'on' : ''}" data-a="mktab" data-v="${k}">${l}</button>`).join('')}</div>${body}`;
+}
+function marketList(S) {
+  const f = { grp: UI.mk.grp, q: UI.mk.q, free: UI.mk.free, sort: UI.mk.sort, maxPrice: UI.mk.maxPrice, limit: 40 };
+  const arr = FM.market(S, f);
+  if (!arr.length) return '<div class="mute" style="padding:14px">No players match.</div>';
+  return arr.map(p => `<button class="pl" data-a="player" data-id="${p.id}"><span class="n">${ovr(p.ovr)}</span><div><div class="nm">${esc(p.name)}</div><div class="sl">${posChip(p.pos)}<span>${p.age}y</span><span>POT ${p.pot}</span><span>${p.tid >= 0 ? esc(S.teams[p.tid].short) : 'FREE'}</span></div></div><div class="rt"><b class="num">${fmtM(FM.askPrice(S, p))}</b></div></button>`).join('');
+}
+A.mktab = d => { UI.mk.tab = d.v; render(true); };
+A.mkgrp = d => { UI.mk.grp = d.v; render(true); };
+A.mkfree = () => { UI.mk.free = !UI.mk.free; render(true); };
+A.mksort = d => { UI.mk.sort = d.v; render(true); };
+A.mkprice = d => { UI.mk.maxPrice = +d.v; render(true); };
+A.bid = d => { const r = FM.answerBid(FM.S, +d.id, d.v === '1'); toast(r.msg); render(true); };
+A.offer = d => openSheet({ type: 'offer', id: +d.id, msg: '' });
+FM.sheets.offer = function (s) {
+  const S = FM.S, p = S.players[s.id], ask = FM.askPrice(S, p), T = S.teams[S.user];
+  return `<div class="hd"><h2>Make an offer</h2><button class="x" data-a="closeSheet" aria-label="Close">×</button></div>
+   <div class="row" style="margin-bottom:10px">${posChip(p.pos)}<b class="sp">${esc(p.name)}</b>${ovr(p.ovr)}</div>
+   <div class="mute" style="font-size:14px;margin-bottom:10px">${p.tid >= 0 ? esc(S.teams[p.tid].name) : 'Free agent'} · asking <b class="acc">${fmtM(ask)}</b> · your budget ${fmtM(T.cash)} · wage ${fmtM(p.wage)}/match</div>
+   <div class="row" style="margin-bottom:10px"><input id="offamt" class="input" type="number" inputmode="decimal" step="0.05" min="0" value="${ask}" aria-label="Offer in millions of euros"><span class="mute">€M</span></div>
+   <div class="chips" style="margin-bottom:12px">${[[0.9, '90%'], [1, 'Asking'], [1.1, '110%']].map(([m, l]) => `<button class="chip" data-a="offpreset" data-v="${Math.round(ask * m * 20) / 20}">${l} · ${fmtM(Math.round(ask * m * 20) / 20)}</button>`).join('')}</div>
+   <div id="offmsg" class="mute" style="min-height:22px;margin-bottom:8px;font-size:14px">${esc(s.msg || '')}</div>
+   <button class="btn pri block" data-a="doOffer" data-id="${p.id}">Submit offer</button>`;
+};
+A.offpreset = d => { $('#offamt').value = d.v; };
+A.doOffer = d => {
+  const v = parseFloat($('#offamt').value);
+  if (!(v >= 0)) { $('#offmsg').textContent = 'Enter an amount.'; return; }
+  const r = FM.makeOffer(FM.S, +d.id, Math.round(v * 100) / 100);
+  if (r.ok) { UI.sheet = null; toast(r.msg); render(true); }
+  else { $('#offmsg').textContent = r.msg; $('#offmsg').style.color = 'var(--bad)'; if (r.counter) $('#offamt').value = r.counter; }
+};
+
+// ---------- club ----------
+function spark(arr) {
+  if (arr.length < 2) return '<div class="mute" style="font-size:13px">Play a few matchdays to see the trend.</div>';
+  const w = 300, h = 70, mn = Math.min(...arr), mx = Math.max(...arr), sp = mx - mn || 1;
+  const pts = arr.map((v, i) => [i / (arr.length - 1) * w, h - 6 - (v - mn) / sp * (h - 14)]);
+  const last = pts[pts.length - 1];
+  return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:78px" role="img" aria-label="Cash balance by matchday"><path d="M0 ${h}L${pts.map(p => p.join(' ')).join('L')}L${w} ${h}Z" fill="rgba(255,194,51,.12)"/><polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="var(--acc)" stroke-width="2"/><circle cx="${last[0]}" cy="${last[1]}" r="3.5" fill="var(--acc)"/><text x="2" y="12" fill="var(--mute)" font-size="10">${fmtM(mx)}</text><text x="2" y="${h - 2}" fill="var(--mute)" font-size="10">${fmtM(mn)}</text></svg>`;
+}
+function clubHTML(S, T) {
+  const inc = FM.income(S, T), wages = FM.wageBill(S, T);
+  const train = [['balanced', 'Balanced'], ['attacking', 'Attack'], ['defending', 'Defence'], ['passing', 'Passing'], ['fitness', 'Fitness']];
+  return `<div class="sec"><h2>Club</h2><span class="micro">${esc(T.name)}</span></div>
+   <section class="card"><div class="grid2"><div><div class="micro">Cash</div><div class="num" style="font-family:var(--disp);font-weight:800;font-size:36px;line-height:1">${fmtM(T.cash)}</div></div><div><div class="micro">Per matchday</div><div class="num" style="font-size:15px;line-height:1.7"><span class="good">+${fmtM(inc.sponsor)}</span> sponsors<br><span class="good">+${fmtM(inc.gate)}</span> gate (home)<br><span class="bad">-${fmtM(wages)}</span> wages</div></div></div><div style="margin-top:12px">${spark(S.cashHist.slice(-22))}</div></section>
+   <section><div class="sec"><h2>Training</h2></div><div class="card" style="margin-top:8px"><div class="chips">${train.map(([v, l]) => `<button class="chip ${T.training === v ? 'on' : ''}" data-a="training" data-v="${v}">${l}</button>`).join('')}</div><div class="mute" style="font-size:13px;margin-top:10px">Young players improve fastest. Fitness focus speeds up recovery between matches.</div></div></section>
+   <section><div class="sec"><h2>Recent money</h2></div><div class="card flush" style="margin-top:8px">${S.ledger.slice(0, 10).map((l, i) => `<div class="row" style="padding:9px 14px;${i ? 'border-top:1px solid var(--line)' : ''}"><span class="micro" style="width:44px">MD${l.r + 1}</span><span class="sp" style="font-size:14px">${esc(l.label)}</span><b class="num ${l.amt >= 0 ? 'good' : 'bad'}">${l.amt >= 0 ? '+' : ''}${fmtM(l.amt)}</b></div>`).join('') || '<div class="mute" style="padding:14px">No transactions yet.</div>'}</div></section>
+   ${S.history.length ? `<section><div class="sec"><h2>History</h2></div><div class="card flush" style="margin-top:8px">${S.history.map(h => `<div class="row" style="padding:9px 14px;border-top:1px solid var(--line)"><b>Season ${h.season}</b><span class="sp mute">Champions ${esc(h.champion)}</span><b>${h.pos}${['th', 'st', 'nd', 'rd'][(h.pos % 10 < 4 && (h.pos < 11 || h.pos > 13)) ? h.pos % 10 : 0]} · ${h.pts} pts</b></div>`).join('')}</div></section>` : ''}
+   <div class="row"><button class="btn sp" data-a="quit">Save and quit to title</button></div>`;
+}
+A.training = d => { const S = FM.S; S.teams[S.user].training = d.v; FM.save(); render(true); };
+A.quit = () => { FM.save(); UI.screen = 'title'; render(); };
+
+// ---------- season end / sacked ----------
+function ord(n) { return n + ['th', 'st', 'nd', 'rd'][(n % 10 < 4 && (n < 11 || n > 13)) ? n % 10 : 0]; }
+function seasonEndHTML(S) {
+  const sm = S.seasonSummary, champ = S.teams[sm.champion];
+  return `<div class="page"><div class="sec"><h2>Season ${sm.season} complete</h2></div>
+   <section class="card" style="text-align:center"><div class="micro">Champions</div><div style="display:flex;justify-content:center;margin:10px 0">${kit(champ.c1)}</div><div style="font-family:var(--disp);font-weight:900;font-size:38px;line-height:1;text-transform:uppercase">${esc(champ.name)}</div><div class="mute" style="margin-top:10px">You finished <b class="acc">${ord(sm.pos)}</b> · expected ${ord(sm.exp)}</div><div class="mute" style="margin-top:4px">Prize money <b class="good">+${fmtM(sm.prize)}</b> · Board confidence ${sm.delta >= 0 ? '+' : ''}${Math.round(sm.delta)} (now ${Math.round(S.board)}%)</div></section>
+   <div class="grid2 stack">${sm.topScorer ? `<div class="card"><div class="micro">Golden boot</div><b style="font-size:18px">${esc(sm.topScorer.name)}</b><div class="mute">${sm.topScorer.goals} goals · ${esc(S.teams[sm.topScorer.tid] ? S.teams[sm.topScorer.tid].name : '')}</div></div>` : ''}${sm.best ? `<div class="card"><div class="micro">Player of the season</div><b style="font-size:18px">${esc(sm.best.name)}</b><div class="mute">avg rating ${sm.best.avg}</div></div>` : ''}</div>
+   <div class="card flush scroll-x"><table class="tbl"><thead><tr><th>#</th><th>Club</th><th>P</th><th>GD</th><th>Pts</th></tr></thead><tbody>${sm.table.map(r => `<tr class="${r.id === S.user ? 'me' : ''}"><td>${r.pos}</td><td><div class="tn">${dot(S.teams[r.id].c1)}${esc(S.teams[r.id].name)}</div></td><td>${r.p}</td><td>${r.gd > 0 ? '+' : ''}${r.gd}</td><td><b>${r.pts}</b></td></tr>`).join('')}</tbody></table></div>
+   <div class="mute" style="font-size:13px">Next season: players age and develop, veterans retire and young talent arrives.</div>
+   <div class="sticky-cta"><button class="btn pri block" data-a="newseason" style="min-height:54px;font-size:18px">Start season ${sm.season + 1}</button></div></div>`;
+}
+A.newseason = () => { FM.startNextSeason(FM.S); UI.tab = 'home'; UI.lgRound = null; UI.screen = 'hub'; render(); };
+function sackedHTML(S) {
+  const T = S.teams[S.user];
+  const opts = S.teams.filter(t => t.id !== S.user).sort((a, b) => a.q - b.q).slice(0, 6);
+  return `<div class="page"><div class="sec"><h2>You have been sacked</h2></div><div class="card"><p style="margin:0 0 6px">The board at <b>${esc(T.name)}</b> has lost faith in you after the results this season.</p><p class="mute" style="margin:0">Your career is not over. These clubs are looking for a manager.</p></div>
+   <div class="club-pick">${opts.map(t => `<button class="club-opt" data-a="newjob" data-i="${t.id}">${kit(t.c1)}<div class="sp"><div class="nm">${esc(t.name)}</div><div class="sub">${FM.expectation(S, t.id)}</div></div><b class="num" style="font-size:20px">${t.q}</b></button>`).join('')}</div>
+   <button class="btn block" data-a="quit">Quit to title</button></div>`;
+}
+A.newjob = d => { FM.newJob(FM.S, +d.i); UI.tab = 'home'; UI.lgRound = null; UI.screen = 'hub'; render(); };
+
+// ---------- inputs ----------
+D.addEventListener('click', e => {
+  const el = e.target.closest('[data-a]');
+  if (!el) return;
+  const fn = A[el.dataset.a];
+  if (fn) { e.preventDefault(); fn(el.dataset, el, e); }
+});
+D.addEventListener('input', e => {
+  if (e.target.id === 'mkq') { UI.mk.q = e.target.value; const el = $('#mklist'); if (el) el.innerHTML = marketList(FM.S); }
+  if (e.target.id === 'mname') UI.setup.name = e.target.value;
+});
+})(typeof globalThis !== 'undefined' ? globalThis : window);

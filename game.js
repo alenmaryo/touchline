@@ -1,0 +1,621 @@
+(function (G) {
+'use strict';
+const FM = G.FM;
+const { clamp, rnd, rint, pick, randn, FORMATIONS, compat, calcOvr, calcValue, calcWage, POS_ORDER } = FM;
+const ROUNDS = 22;
+FM.ROUNDS = ROUNDS;
+
+const NUM_PREF = { GK: [1, 13, 25], CB: [4, 5, 15, 6, 24], LB: [3, 14, 23], RB: [2, 12, 22], DM: [6, 16, 18, 24], CM: [8, 10, 17, 20], AM: [10, 21, 8], LW: [11, 19, 7], RW: [7, 20, 17], ST: [9, 22, 18, 23] };
+const SQUAD_PLAN = [['GK', 2], ['CB', 4], ['LB', 2], ['RB', 2], ['DM', 2], ['CM', 3], ['AM', 2], ['LW', 1], ['RW', 1], ['ST', 3]];
+const MIN_PLAN = { GK: 2, CB: 3, LB: 1, RB: 1, DM: 1, CM: 2, AM: 1, LW: 1, RW: 1, ST: 2 };
+
+// ---------- players ----------
+function uniqueName(S) {
+  for (let i = 0; i < 50; i++) {
+    const n = pick(FM.FIRST) + ' ' + pick(FM.LAST);
+    if (!S._names) { S._names = new Set(Object.values(S.players).map(p => p.name)); }
+    if (!S._names.has(n)) { S._names.add(n); return n; }
+  }
+  return pick(FM.FIRST) + ' ' + pick(FM.LAST);
+}
+
+function makePlayer(S, pos, q, age, potBoost) {
+  const id = S.nextPid++;
+  age = age || clamp(Math.round(randn() * 4 + 25.5), 17, 37);
+  const p = { id, name: uniqueName(S), age, pos, fit: 100, form: 6.5, formHist: [], inj: 0, susp: 0, ycAcc: 0, tid: -1, num: 0, listed: false, askMult: rnd(1, 1.3), stats: { apps: 0, goals: 0, assists: 0, rsum: 0, mins: 0, yc: 0, rc: 0 } };
+  const pr = FM.PROFILE[pos];
+  for (const k of ['pac', 'sho', 'pas', 'dri', 'def', 'phy', 'gk']) p[k] = clamp(Math.round(q + pr[k] + randn() * 4), 20, 96);
+  for (let i = 0; i < 2; i++) {
+    const d = q - calcOvr(p, pos);
+    const keys = pos === 'GK' ? ['gk', 'phy'] : ['pac', 'sho', 'pas', 'dri', 'def', 'phy'];
+    for (const k of keys) p[k] = clamp(Math.round(p[k] + d), 20, 96);
+  }
+  p.ovr = calcOvr(p, pos);
+  p.pot = age <= 23 ? p.ovr + rint(0, Math.max(2, 14 - (age - 17) * 2) + (potBoost || 0)) : p.ovr;
+  p.value = calcValue(p); p.wage = calcWage(p);
+  return p;
+}
+FM.makePlayer = makePlayer;
+
+function refreshPlayer(p) {
+  p.ovr = calcOvr(p, p.pos); p.value = calcValue(p); p.wage = calcWage(p);
+}
+
+function assignNum(S, team, p) {
+  const used = new Set(team.squad.map(id => S.players[id].num));
+  for (const n of NUM_PREF[p.pos]) if (!used.has(n)) { p.num = n; return; }
+  let n = 26; while (used.has(n)) n++;
+  p.num = n;
+}
+
+function addToTeam(S, team, p) {
+  p.tid = team.id; p.listed = false;
+  if (!team.squad.includes(p.id)) team.squad.push(p.id);
+  assignNum(S, team, p);
+}
+
+function removeFromTeam(S, team, p) {
+  team.squad = team.squad.filter(id => id !== p.id);
+  team.lineup = team.lineup.map(id => id === p.id ? null : id);
+  team.listed = (team.listed || []).filter(id => id !== p.id);
+  p.listed = false;
+}
+
+// ---------- world ----------
+FM.makeWorld = function (userTid, manager) {
+  const S = { v: 1, season: 1, round: 0, phase: 'season', user: userTid, manager: manager || 'Manager', nextPid: 1, nextBid: 1, players: {}, teams: [], fixtures: [], reports: {}, news: [], inbox: [], board: 60, cashHist: [], ledger: [], history: [], lastRound: [], seasonSummary: null };
+  FM.TEAMS.forEach((d, i) => {
+    const T = { id: i, name: d.name, short: d.short, c1: d.c1, c2: d.c2, rep: d.rep, q: d.q, cash: Math.round((6 + d.rep * 2.2) * 10) / 10,
+      formation: pick(['4-4-2', '4-3-3', '4-2-3-1', '4-4-2', '4-3-3']), tactics: { mentality: 0, tempo: 0, press: 1, width: 0 },
+      squad: [], lineup: [], listed: [], training: 'balanced', style: { press: pick([0, 1, 1, 2]), tempo: pick([-1, 0, 0, 1]), width: pick([-1, 0, 0, 1]) } };
+    S.teams.push(T);
+    for (const [pos, n] of SQUAD_PLAN) for (let k = 0; k < n; k++) {
+      const q = k === 0 ? d.q + rnd(0, 5) : d.q - 5 + randn() * 3.5;
+      const p = makePlayer(S, pos, clamp(Math.round(q), 38, 90));
+      S.players[p.id] = p; addToTeam(S, T, p);
+    }
+  });
+  // free agents
+  for (let i = 0; i < 34; i++) {
+    const pos = pick(POS_ORDER);
+    const p = makePlayer(S, pos, rint(42, 63)); S.players[p.id] = p;
+  }
+  for (let i = 0; i < 6; i++) {
+    const pos = pick(['CM', 'AM', 'LW', 'RW', 'ST', 'CB', 'LB', 'RB', 'DM']);
+    const p = makePlayer(S, pos, rint(46, 56), rint(17, 19), 12); p.pot = Math.max(p.pot, rint(70, 82)); p.value = calcValue(p); p.wage = calcWage(p); S.players[p.id] = p;
+  }
+  S.teams.forEach(T => { T.lineup = FM.autoPick(S, T, T.formation).ids; });
+  S.fixtures = makeFixtures(S.teams.length);
+  addNews(S, 'Welcome to ' + S.teams[userTid].name + '. The board expects ' + expectation(S, userTid).toLowerCase() + '.');
+  return S;
+};
+FM.newGame = function (userTid, manager) { FM.S = FM.makeWorld(userTid, manager); return FM.S; };
+
+function makeFixtures(n) {
+  const ids = [...Array(n).keys()].sort(() => Math.random() - 0.5);
+  const rounds = [];
+  for (let r = 0; r < n - 1; r++) {
+    const ms = [];
+    for (let i = 0; i < n / 2; i++) {
+      let a = ids[i], b = ids[n - 1 - i];
+      if (i === 0 ? r % 2 === 1 : i % 2 === 1) { const t = a; a = b; b = t; }
+      ms.push({ h: a, a: b, done: false, hg: 0, ag: 0, sc: [] });
+    }
+    rounds.push(ms);
+    ids.splice(1, 0, ids.pop());
+  }
+  const second = rounds.map(ms => ms.map(m => ({ h: m.a, a: m.h, done: false, hg: 0, ag: 0, sc: [] })));
+  return rounds.concat(second);
+}
+
+function expectation(S, tid) {
+  const rank = [...S.teams].sort((a, b) => b.q - a.q).findIndex(t => t.id === tid) + 1;
+  return rank <= 2 ? 'Title challenge' : rank <= 4 ? 'Top-four finish' : rank <= 8 ? 'Mid-table finish' : 'Avoid the bottom places';
+}
+FM.expectation = expectation;
+FM.expectedRank = (S, tid) => [...S.teams].sort((a, b) => b.q - a.q).findIndex(t => t.id === tid) + 1;
+
+function addNews(S, text, type) {
+  S.news.unshift({ r: S.round, season: S.season, text, type: type || 'info' });
+  if (S.news.length > 40) S.news.length = 40;
+}
+FM.addNews = addNews;
+
+// ---------- squad helpers ----------
+FM.avail = p => p.inj <= 0 && p.susp <= 0;
+FM.squadOf = (S, T) => T.squad.map(id => S.players[id]);
+
+function slotScore(p, role) {
+  const base = p.pos === role ? p.ovr : calcOvr(p, role) * compat(p.pos, role);
+  return base * (0.85 + 0.15 * p.fit / 100) * (1 + (p.form - 6.5) * 0.012);
+}
+FM.slotScore = slotScore;
+
+FM.autoPick = function (S, T, formKey, includeUnavail) {
+  const slots = FORMATIONS[formKey];
+  const pl = T.squad.map(id => S.players[id]).filter(p => includeUnavail || FM.avail(p));
+  const cand = [];
+  pl.forEach(p => slots.forEach((s, i) => cand.push([i, p, slotScore(p, s[0]) + (p.pos === s[0] ? 1.5 : 0)])));
+  cand.sort((a, b) => b[2] - a[2]);
+  const su = new Set(), pu = new Set(), ids = new Array(11).fill(null);
+  let total = 0;
+  for (const [i, p, sc] of cand) { if (su.has(i) || pu.has(p.id)) continue; su.add(i); pu.add(p.id); ids[i] = p.id; total += sc; }
+  return { ids, score: total / 11 };
+};
+
+FM.teamRating = function (S, T) {
+  const slots = FORMATIONS[T.formation]; let s = 0, n = 0;
+  T.lineup.forEach((id, i) => { if (id != null) { const p = S.players[id]; s += slotScore(p, slots[i][0]); n++; } });
+  return n ? s / n : 0;
+};
+
+FM.fixLineup = function (S, T) {
+  const slots = FORMATIONS[T.formation];
+  const used = new Set(T.lineup.filter(id => id != null && S.players[id] && T.squad.includes(id) && FM.avail(S.players[id])));
+  let changed = 0;
+  const lineup = T.lineup.map(id => (id != null && used.has(id)) ? id : null);
+  lineup.forEach((id, i) => {
+    if (id != null) return;
+    let best = null, bs = -1;
+    for (const pid of T.squad) { const p = S.players[pid]; if (used.has(pid) || !FM.avail(p)) continue; const s = slotScore(p, slots[i][0]); if (s > bs) { bs = s; best = p; } }
+    if (!best) for (const pid of T.squad) { if (!used.has(pid)) { best = S.players[pid]; break; } }
+    if (best) { lineup[i] = best.id; used.add(best.id); changed++; }
+  });
+  T.lineup = lineup;
+  return changed;
+};
+
+FM.setFormation = function (S, T, key) {
+  T.formation = key;
+  // reassign current XI to new slots as well as possible
+  const slots = FORMATIONS[key], cur = T.lineup.filter(id => id != null).map(id => S.players[id]);
+  const cand = [];
+  cur.forEach((p, j) => slots.forEach((s, i) => cand.push([i, j, slotScore(p, s[0])])));
+  cand.sort((a, b) => b[2] - a[2]);
+  const su = new Set(), pu = new Set(), ids = new Array(11).fill(null);
+  for (const [i, j] of cand) { if (su.has(i) || pu.has(j)) continue; su.add(i); pu.add(j); ids[i] = cur[j].id; }
+  T.lineup = ids;
+  FM.fixLineup(S, T);
+};
+
+FM.benchOf = function (S, T, lineupIds) {
+  const set = new Set(lineupIds);
+  const rest = T.squad.map(id => S.players[id]).filter(p => !set.has(p.id) && FM.avail(p)).sort((a, b) => b.ovr - a.ovr);
+  const gk = rest.find(p => p.pos === 'GK');
+  const bench = [];
+  if (gk) bench.push(gk);
+  for (const p of rest) { if (bench.length >= 7) break; if (!bench.includes(p)) bench.push(p); }
+  return bench;
+};
+
+// ---------- table ----------
+FM.table = function (S) {
+  const rows = S.teams.map(T => ({ id: T.id, name: T.name, short: T.short, p: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, pts: 0, form: [] }));
+  S.fixtures.forEach(ms => ms.forEach(m => {
+    if (!m.done) return;
+    const h = rows[m.h], a = rows[m.a];
+    h.p++; a.p++; h.gf += m.hg; h.ga += m.ag; a.gf += m.ag; a.ga += m.hg;
+    if (m.hg > m.ag) { h.w++; a.l++; h.pts += 3; h.form.push('W'); a.form.push('L'); }
+    else if (m.hg < m.ag) { a.w++; h.l++; a.pts += 3; h.form.push('L'); a.form.push('W'); }
+    else { h.d++; a.d++; h.pts++; a.pts++; h.form.push('D'); a.form.push('D'); }
+  }));
+  rows.forEach(r => { r.gd = r.gf - r.ga; r.form = r.form.slice(-5); });
+  rows.sort((a, b) => b.pts - a.pts || b.gd - a.gd || b.gf - a.gf || a.name.localeCompare(b.name));
+  rows.forEach((r, i) => r.pos = i + 1);
+  return rows;
+};
+
+FM.scorers = function (S, key) {
+  const arr = Object.values(S.players).filter(p => p.tid >= 0 && p.stats[key] > 0);
+  arr.sort((a, b) => b.stats[key] - a.stats[key] || a.stats.apps - b.stats.apps);
+  return arr.slice(0, 10);
+};
+
+FM.nextFixture = function (S) {
+  if (S.round >= ROUNDS) return null;
+  const ms = S.fixtures[S.round];
+  const idx = ms.findIndex(m => m.h === S.user || m.a === S.user);
+  return { round: S.round, idx, m: ms[idx] };
+};
+
+// ---------- tactics for AI ----------
+function aiSetup(S, T, opp) {
+  let best = null;
+  const keys = [T.formation, pick(Object.keys(FORMATIONS)), pick(Object.keys(FORMATIONS))];
+  for (const k of keys) { const r = FM.autoPick(S, T, k); if (!best || r.score > best.r.score) best = { k, r }; }
+  T.formation = best.k; T.lineup = best.r.ids;
+  const diff = FM.teamRating(S, T) - FM.teamRating(S, opp);
+  T.tactics = { mentality: diff > 5 ? 1 : diff < -5 ? -1 : 0, tempo: T.style.tempo, press: T.style.press, width: T.style.width };
+}
+
+// ---------- user match ----------
+FM.teamData = teamData;
+function teamData(S, T, isUser) {
+  const lineup = T.lineup.map(id => S.players[id]);
+  const bench = FM.benchOf(S, T, T.lineup);
+  const kit = { color: T.c1, name: T.name, short: T.short, formation: T.formation, tactics: T.tactics, lineup, bench, isUser };
+  return kit;
+}
+
+function colorDist(a, b) {
+  const p = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+  const x = p(a), y = p(b);
+  return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+}
+FM.kitColors = function (S, hT, aT) {
+  let ac = aT.c1;
+  if (colorDist(hT.c1, ac) < 110) { ac = aT.c2; if (colorDist(hT.c1, ac) < 110) ac = colorDist(hT.c1, '#ffffff') > 120 ? '#ffffff' : '#111111'; }
+  return [hT.c1, ac];
+};
+
+FM.prepareUserMatch = function (S) {
+  const nf = FM.nextFixture(S);
+  const m = nf.m, hT = S.teams[m.h], aT = S.teams[m.a];
+  const user = S.teams[S.user], opp = user === hT ? aT : hT;
+  const fixed = FM.fixLineup(S, user);
+  if (fixed) addNews(S, `${fixed} unavailable player${fixed > 1 ? 's were' : ' was'} replaced in your XI.`, 'warn');
+  aiSetup(S, opp, user);
+  const hd = teamData(S, hT, hT === user), ad = teamData(S, aT, aT === user);
+  const [hc, ac] = FM.kitColors(S, hT, aT);
+  hd.color = hc; ad.color = ac;
+  const match = new FM.Match(hd, ad);
+  return { match, round: nf.round, idx: nf.idx, fixture: m, hT, aT, userSide: hT === user ? 0 : 1 };
+};
+
+// ---------- applying results ----------
+function injuryLength() { const r = Math.random(); return r < 0.5 ? rint(1, 3) : r < 0.8 ? rint(4, 6) : r < 0.95 ? rint(7, 12) : rint(13, 20); }
+
+function applyPlayerLine(S, p, line) {
+  const st = p.stats;
+  st.apps++; st.goals += line.goals; st.assists += line.assists; st.mins += line.mins; st.rsum += line.rating; st.yc += line.yc; if (line.red) st.rc++;
+  p.formHist.push(line.rating); if (p.formHist.length > 5) p.formHist.shift();
+  p.form = Math.round(p.formHist.reduce((a, b) => a + b, 0) / p.formHist.length * 10) / 10;
+  p.fit = clamp(Math.round(Math.min(line.stam, p.fit) - 3 * line.mins / 90), 20, 100);
+  if (line.injured) p.inj = injuryLength();
+  if (line.red) p.susp = Math.max(p.susp, Math.random() < 0.3 ? 2 : 1);
+  if (line.yc) { p.ycAcc += line.yc; if (p.ycAcc >= 5) { p.ycAcc = 0; p.susp = Math.max(p.susp, 1); } }
+}
+
+FM.applyUserResult = function (S, prep, res) {
+  const m = prep.fixture;
+  m.done = true; m.hg = res.score[0]; m.ag = res.score[1];
+  m.sc = res.goals.map(g => ({ pid: g.pid, aid: g.aid, min: g.clock, side: g.side }));
+  m.rep = true;
+  S.reports[S.season + ':' + prep.round] = { score: res.score, events: res.events.filter(e => e.type !== 'tackle' && e.type !== 'ko'), stats: res.stats, players: res.players, h: prep.hT.id, a: prep.aT.id };
+  for (const line of res.players) { const p = S.players[line.id]; if (p) applyPlayerLine(S, p, line); }
+  // players who stayed on the bench are not touched
+};
+
+function quickRatings(S, T) {
+  const slots = FORMATIONS[T.formation];
+  let a = 0, aw = 0, d = 0, dw = 0;
+  const AW = { ST: 1, LW: .9, RW: .9, AM: .85, CM: .55, DM: .3, LB: .35, RB: .35, CB: .12, GK: 0 };
+  const DW = { CB: 1, LB: .8, RB: .8, DM: .8, CM: .45, AM: .2, LW: .12, RW: .12, ST: .08, GK: 1.4 };
+  T.lineup.forEach((id, i) => {
+    const p = S.players[id]; if (!p) return;
+    const role = slots[i][0], e = slotScore(p, role);
+    a += AW[role] * e; aw += AW[role]; d += DW[role] * e; dw += DW[role];
+  });
+  return { att: a / aw, def: d / dw };
+}
+
+function poisson(l) { let L = Math.exp(-l), k = 0, p = 1; do { k++; p *= Math.random(); } while (p > L); return k - 1; }
+
+function pickWeighted(arr, wf) {
+  let tot = 0; const ws = arr.map(x => { const w = Math.max(0.01, wf(x)); tot += w; return w; });
+  let r = Math.random() * tot;
+  for (let i = 0; i < arr.length; i++) { r -= ws[i]; if (r <= 0) return arr[i]; }
+  return arr[arr.length - 1];
+}
+
+FM.quickSim = function (S, m) {
+  const hT = S.teams[m.h], aT = S.teams[m.a];
+  const rh = quickRatings(S, hT), ra = quickRatings(S, aT);
+  const mh = hT.tactics.mentality, ma = aT.tactics.mentality;
+  const K = 45, B = 1.3;
+  let lh = B * Math.exp((rh.att - ra.def) / K) * 1.1 * (1 + 0.08 * mh - 0.05 * ma);
+  let la = B * Math.exp((ra.att - rh.def) / K) * 0.92 * (1 + 0.08 * ma - 0.05 * mh);
+  const hg = Math.min(8, poisson(lh)), ag = Math.min(8, poisson(la));
+  m.done = true; m.hg = hg; m.ag = ag; m.sc = [];
+  const SW = { ST: 6, LW: 4, RW: 4, AM: 3.5, CM: 1.6, DM: .6, LB: .5, RB: .5, CB: .7, GK: 0 };
+  const AWt = { AM: 4, LW: 4, RW: 4, CM: 3, ST: 2, DM: 1.2, LB: 2, RB: 2, CB: .4, GK: 0.05 };
+  for (const [T, n, side] of [[hT, hg, 0], [aT, ag, 1]]) {
+    const slots = FORMATIONS[T.formation];
+    const xi = T.lineup.map((id, i) => ({ p: S.players[id], role: slots[i][0] })).filter(x => x.p);
+    for (let g = 0; g < n; g++) {
+      const sc = pickWeighted(xi, x => SW[x.role] * Math.pow(x.p.sho / 60, 2));
+      let as = null;
+      if (Math.random() < 0.7) as = pickWeighted(xi.filter(x => x !== sc), x => AWt[x.role] * Math.pow(x.p.pas / 60, 2));
+      m.sc.push({ pid: sc.p.id, aid: as ? as.p.id : null, min: rint(1, 90) + '', side });
+      sc.p.stats.goals++; if (as) as.p.stats.assists++;
+    }
+    for (const x of xi) {
+      const p = x.p; p.stats.apps++; p.stats.mins += 90;
+      p.fit = clamp(Math.round(p.fit - rnd(20, 34) * (1.1 - p.phy / 200)), 20, 100);
+      if (Math.random() < 0.011) p.inj = injuryLength();
+      if (Math.random() < 0.012) { p.stats.yc++; p.ycAcc++; if (p.ycAcc >= 5) { p.ycAcc = 0; p.susp = 1; } }
+      if (Math.random() < 0.0025) { p.susp = 1; p.stats.rc++; }
+    }
+  }
+  m.sc.sort((a, b) => parseInt(a.min) - parseInt(b.min));
+};
+
+// ---------- finances ----------
+FM.income = function (S, T) {
+  return { sponsor: Math.round((0.5 + 0.12 * T.rep) * 100) / 100, gate: Math.round((0.9 + 0.3 * T.rep) * 100) / 100 };
+};
+FM.wageBill = (S, T) => Math.round(T.squad.reduce((s, id) => s + S.players[id].wage, 0) * 100) / 100;
+
+function ledger(S, label, amt) {
+  S.ledger.unshift({ r: S.round, season: S.season, label, amt: Math.round(amt * 100) / 100 });
+  if (S.ledger.length > 80) S.ledger.length = 80;
+}
+
+// ---------- matchday ----------
+FM.finishMatchday = function (S, prep, res) {
+  const rnd_ = S.round;
+  // 1. tick injuries/suspensions (before new ones are applied)
+  for (const p of Object.values(S.players)) { if (p.inj > 0) p.inj--; if (p.susp > 0) p.susp--; }
+  // 2. user result
+  FM.applyUserResult(S, prep, res);
+  const user = S.teams[S.user];
+  // 3. other matches
+  const ms = S.fixtures[rnd_];
+  for (const m of ms) {
+    if (m === prep.fixture) continue;
+    const h = S.teams[m.h], a = S.teams[m.a];
+    aiSetup(S, h, a); aiSetup(S, a, h);
+    FM.quickSim(S, m);
+  }
+  S.lastRound = ms.map(m => ({ h: m.h, a: m.a, hg: m.hg, ag: m.ag, user: m === prep.fixture }));
+  // 4. recovery
+  const fitBoost = user.training === 'fitness' ? 6 : 0;
+  for (const p of Object.values(S.players)) {
+    const b = p.tid === S.user ? fitBoost : 0;
+    p.fit = Math.min(100, Math.round(p.fit + 24 + 0.2 * (100 - p.fit) + b));
+  }
+  // 5. finance
+  const inc = FM.income(S, user), wages = FM.wageBill(S, user);
+  const home = prep.fixture.h === S.user;
+  let net = inc.sponsor - wages; ledger(S, 'Sponsors', inc.sponsor); ledger(S, 'Wages', -wages);
+  if (home) { net += inc.gate; ledger(S, 'Gate receipts', inc.gate); }
+  user.cash = Math.round((user.cash + net) * 100) / 100;
+  S.cashHist.push(user.cash);
+  // 6. training
+  trainUser(S, user);
+  // 7. board
+  const my = prep.fixture.h === S.user ? [prep.fixture.hg, prep.fixture.ag] : [prep.fixture.ag, prep.fixture.hg];
+  const opp = S.teams[prep.fixture.h === S.user ? prep.fixture.a : prep.fixture.h];
+  const expct = 1 / (1 + Math.exp(-((user.q - opp.q) + (home ? 2 : -2)) / 6));
+  const val = my[0] > my[1] ? 1 : my[0] === my[1] ? 0.5 : 0;
+  S.board = clamp(S.board + (val - expct) * 4, 0, 100);
+  // 8. injuries / suspensions news
+  for (const id of user.squad) {
+    const p = S.players[id];
+    if (p.inj > 0 && res.players.some(l => l.id === id && l.injured)) addNews(S, `${p.name} is injured and will miss ${p.inj} match${p.inj > 1 ? 'es' : ''}.`, 'bad');
+    if (p.susp > 0 && res.players.some(l => l.id === id && l.red)) addNews(S, `${p.name} is suspended for ${p.susp} match${p.susp > 1 ? 'es' : ''}.`, 'bad');
+  }
+  // 9. bids
+  genBids(S);
+  S.round++;
+  if (S.round >= ROUNDS) endSeasonSummary(S);
+  else if (S.board <= 0 && S.round >= 6) S.phase = 'sacked';
+  else if (S.board < 22) addNews(S, 'The board is losing patience with results.', 'bad');
+  FM.save();
+};
+
+function trainUser(S, T) {
+  const focus = { attacking: ['sho', 'dri', 'pac'], defending: ['def', 'phy'], passing: ['pas', 'dri'], balanced: ['pac', 'sho', 'pas', 'dri', 'def', 'phy'], fitness: ['phy', 'pac'] }[T.training] || [];
+  for (const id of T.squad) {
+    const p = S.players[id];
+    if (p.age > 29 || p.ovr >= p.pot && p.age > 23) continue;
+    if (Math.random() < (p.age <= 22 ? 0.05 : 0.025) * (T.training === 'balanced' ? 0.7 : 1)) {
+      const keys = p.pos === 'GK' ? ['gk'] : focus;
+      const k = pick(keys); if (p[k] >= 95) continue;
+      p[k]++; const old = p.ovr; refreshPlayer(p);
+      if (p.ovr > old) addNews(S, `${p.name} has improved in training (${p.ovr} OVR).`, 'good');
+    }
+  }
+}
+
+// ---------- end of season ----------
+function endSeasonSummary(S) {
+  const tab = FM.table(S), user = S.teams[S.user];
+  const pos = tab.find(r => r.id === S.user).pos;
+  const prize = Math.round((1 + (S.teams.length - pos) * 0.85) * 10) / 10;
+  const exp = FM.expectedRank(S, S.user);
+  const delta = clamp((exp - pos) * 3, -15, 15) + (pos === 1 ? 10 : 0);
+  S.board = clamp(S.board + delta, 0, 100);
+  user.cash = Math.round((user.cash + prize) * 100) / 100;
+  ledger(S, 'Prize money', prize);
+  const top = FM.scorers(S, 'goals')[0];
+  const rated = Object.values(S.players).filter(p => p.tid >= 0 && p.stats.apps >= 8).sort((a, b) => b.stats.rsum / b.stats.apps - a.stats.rsum / a.stats.apps)[0];
+  S.seasonSummary = { season: S.season, table: tab, pos, prize, exp, delta, champion: tab[0].id, topScorer: top ? { id: top.id, name: top.name, goals: top.stats.goals, tid: top.tid } : null, best: rated ? { id: rated.id, name: rated.name, avg: Math.round(rated.stats.rsum / rated.stats.apps * 100) / 100, tid: rated.tid } : null };
+  S.history.push({ season: S.season, pos, pts: tab.find(r => r.id === S.user).pts, champion: S.teams[tab[0].id].name });
+  S.phase = S.board < 12 ? 'sacked' : 'seasonEnd';
+}
+
+FM.startNextSeason = function (S) {
+  const all = Object.values(S.players);
+  for (const p of all) {
+    p.age++;
+    const young = p.age <= 24, old = p.age >= 30;
+    const keys = p.pos === 'GK' ? ['gk', 'phy'] : FM.ATTRS;
+    for (const k of keys) {
+      let d = 0;
+      if (young) d = Math.random() < 0.7 ? rint(0, 3) : 0;
+      else if (p.age <= 29) d = rint(-1, 1);
+      else d = -rint(0, k === 'pac' || k === 'dri' ? 3 : 2);
+      if (young && p.ovr >= p.pot) d = Math.min(d, 0);
+      p[k] = clamp(p[k] + d, 20, 96);
+    }
+    refreshPlayer(p);
+    if (p.pot < p.ovr) p.pot = p.ovr;
+    p.fit = 100; p.inj = 0; p.susp = 0; p.ycAcc = 0; p.form = 6.5; p.formHist = [];
+    p.stats = { apps: 0, goals: 0, assists: 0, rsum: 0, mins: 0, yc: 0, rc: 0 };
+    p.askMult = rnd(1, 1.3);
+  }
+  // retirements
+  for (const p of all) {
+    if (p.age >= 35 && Math.random() < (p.age - 33) * 0.22 || p.age >= 39) {
+      const T = S.teams[p.tid]; if (T) removeFromTeam(S, T, p);
+      delete S.players[p.id];
+    }
+  }
+  S._names = null;
+  // free-agent pool refresh
+  const fas = Object.values(S.players).filter(p => p.tid === -1);
+  fas.filter(p => p.age >= 33 || p.ovr < 44).forEach(p => delete S.players[p.id]);
+  for (let i = 0; i < 12; i++) { const p = makePlayer(S, pick(POS_ORDER), rint(42, 62)); S.players[p.id] = p; }
+  for (let i = 0; i < 4; i++) { const p = makePlayer(S, pick(['CM', 'AM', 'LW', 'RW', 'ST', 'CB', 'DM']), rint(46, 56), rint(17, 19), 12); p.pot = Math.max(p.pot, rint(70, 82)); p.value = calcValue(p); S.players[p.id] = p; }
+  // refill squads
+  for (const T of S.teams) fillSquad(S, T);
+  for (const k of Object.keys(S.reports)) if (!k.startsWith((S.season + 1) + ':')) delete S.reports[k];
+  S.season++; S.round = 0; S.phase = 'season'; S.fixtures = makeFixtures(S.teams.length); S.lastRound = []; S.seasonSummary = null;
+  const user = S.teams[S.user];
+  const tv = Math.round((3 + user.rep * 0.5) * 10) / 10; user.cash = Math.round((user.cash + tv) * 100) / 100; ledger(S, 'TV revenue', tv);
+  for (const T of S.teams) { if (T.id !== S.user) { FM.setFormation(S, T, T.formation); T.lineup = FM.autoPick(S, T, T.formation).ids; } }
+  FM.fixLineup(S, user);
+  addNews(S, `Season ${S.season} begins. The board expects ${expectation(S, S.user).toLowerCase()}.`);
+  FM.save();
+};
+
+function fillSquad(S, T) {
+  const counts = {};
+  T.squad.forEach(id => { const p = S.players[id]; counts[p.pos] = (counts[p.pos] || 0) + 1; });
+  for (const pos in MIN_PLAN) {
+    while ((counts[pos] || 0) < MIN_PLAN[pos]) {
+      const q = clamp(Math.round(T.q - 6 + randn() * 3), 38, 88);
+      const p = makePlayer(S, pos, q, rint(17, 21), 8); S.players[p.id] = p; addToTeam(S, T, p); counts[pos] = (counts[pos] || 0) + 1;
+    }
+  }
+  let guard = 0;
+  while (T.squad.length < 19 && guard++ < 10) {
+    const pos = pick(['CB', 'CM', 'ST', 'LW', 'RW', 'DM', 'LB', 'RB', 'AM']);
+    const p = makePlayer(S, pos, clamp(Math.round(T.q - 6 + randn() * 3), 38, 88), rint(17, 22), 8);
+    S.players[p.id] = p; addToTeam(S, T, p);
+  }
+}
+
+FM.newJob = function (S, tid) {
+  S.user = tid; S.board = 45; S.phase = S.round >= ROUNDS ? 'seasonEnd' : 'season'; S.inbox = [];
+  const T = S.teams[tid];
+  if (S.phase === 'seasonEnd') { FM.startNextSeason(S); }
+  addNews(S, 'You are the new manager of ' + T.name + '.');
+  FM.save();
+};
+
+// ---------- transfers ----------
+function isStar(S, p) {
+  const T = S.teams[p.tid]; if (!T) return false;
+  const top = T.squad.map(id => S.players[id]).sort((a, b) => b.ovr - a.ovr).slice(0, 3);
+  return top.includes(p);
+}
+FM.askPrice = function (S, p) {
+  if (p.tid < 0) return Math.max(0.05, Math.round(p.value * 0.2 * 100) / 100);
+  return Math.round(p.value * p.askMult * (isStar(S, p) ? 1.4 : 1) * 20) / 20;
+};
+
+FM.market = function (S, f) {
+  f = f || {};
+  let arr = Object.values(S.players).filter(p => p.tid !== S.user);
+  if (f.grp) arr = arr.filter(p => FM.GROUP[p.pos] === f.grp);
+  if (f.pos) arr = arr.filter(p => p.pos === f.pos);
+  if (f.q) arr = arr.filter(p => p.name.toLowerCase().includes(f.q.toLowerCase()));
+  if (f.free) arr = arr.filter(p => p.tid === -1);
+  if (f.maxAge) arr = arr.filter(p => p.age <= f.maxAge);
+  if (f.maxPrice) arr = arr.filter(p => FM.askPrice(S, p) <= f.maxPrice);
+  const key = f.sort || 'ovr';
+  arr.sort((a, b) => key === 'price' ? FM.askPrice(S, a) - FM.askPrice(S, b) : key === 'age' ? a.age - b.age : key === 'pot' ? b.pot - a.pot : b.ovr - a.ovr);
+  return arr.slice(0, f.limit || 40);
+};
+
+FM.makeOffer = function (S, pid, amount) {
+  const p = S.players[pid], user = S.teams[S.user];
+  if (!p) return { ok: false, msg: 'Player not found.' };
+  if (user.squad.length >= 28) return { ok: false, msg: 'Your squad is full (28). Sell someone first.' };
+  const ask = FM.askPrice(S, p);
+  const seller = p.tid >= 0 ? S.teams[p.tid] : null;
+  if (amount > user.cash + 1e-9) return { ok: false, msg: 'You cannot afford that offer.' };
+  if (seller) {
+    if (seller.squad.length <= 17) return { ok: false, msg: seller.name + ' will not sell: their squad is too thin.' };
+    if (p.pos === 'GK' && seller.squad.filter(id => S.players[id].pos === 'GK').length <= 1) return { ok: false, msg: seller.name + ' need their goalkeeper.' };
+  }
+  if (amount + 1e-9 < ask) {
+    if (amount >= ask * 0.88) return { ok: false, msg: `${seller ? seller.name : 'The player'} will accept ${FM.fmtM(ask)}.`, counter: ask };
+    return { ok: false, msg: 'Offer rejected. It is far below the asking price.' };
+  }
+  user.cash = Math.round((user.cash - amount) * 100) / 100;
+  ledger(S, 'Signing: ' + p.name, -amount);
+  if (seller) { seller.cash += amount; removeFromTeam(S, seller, p); fillSquad(S, seller); seller.lineup = FM.autoPick(S, seller, seller.formation).ids; }
+  addToTeam(S, user, p); p.fit = Math.max(p.fit, 80);
+  addNews(S, `Signed ${p.name} (${p.pos}, ${p.ovr}) for ${FM.fmtM(amount)}.`, 'good');
+  FM.save();
+  return { ok: true, msg: `${p.name} has signed for you.` };
+};
+
+FM.canSell = function (S, p) {
+  const user = S.teams[S.user];
+  if (user.squad.length <= 16) return 'Your squad needs at least 16 players.';
+  if (p.pos === 'GK' && user.squad.filter(id => S.players[id].pos === 'GK').length <= 2) return 'You need at least two goalkeepers.';
+  return null;
+};
+
+function sellTo(S, p, tid, amount) {
+  const user = S.teams[S.user], buyer = tid >= 0 ? S.teams[tid] : null;
+  removeFromTeam(S, user, p);
+  user.cash = Math.round((user.cash + amount) * 100) / 100;
+  ledger(S, 'Sale: ' + p.name, amount);
+  if (buyer) { addToTeam(S, buyer, p); buyer.lineup = FM.autoPick(S, buyer, buyer.formation).ids; if (buyer.squad.length > 26) { const w = buyer.squad.map(id => S.players[id]).sort((a, b) => a.ovr - b.ovr)[0]; removeFromTeam(S, buyer, w); w.tid = -1; } }
+  else p.tid = -1;
+  FM.fixLineup(S, user);
+  addNews(S, `Sold ${p.name} for ${FM.fmtM(amount)}.`, 'info');
+}
+
+FM.toggleList = function (S, pid) { const p = S.players[pid]; p.listed = !p.listed; const T = S.teams[S.user]; T.listed = T.squad.filter(id => S.players[id].listed); FM.save(); };
+
+FM.quickSell = function (S, pid) {
+  const p = S.players[pid], err = FM.canSell(S, p);
+  if (err) return { ok: false, msg: err };
+  const amt = Math.round(p.value * 0.8 * 20) / 20;
+  sellTo(S, p, -1, amt); FM.save();
+  return { ok: true, msg: `${p.name} sold for ${FM.fmtM(amt)}.` };
+};
+
+function genBids(S) {
+  S.inbox = S.inbox.filter(b => b.exp > S.round);
+  const user = S.teams[S.user];
+  const listed = user.squad.map(id => S.players[id]).filter(p => p.listed);
+  const stars = user.squad.map(id => S.players[id]).sort((a, b) => b.ovr - a.ovr).slice(0, 4);
+  const tryBid = (p, mult) => {
+    if (S.inbox.some(b => b.pid === p.id)) return;
+    const buyers = S.teams.filter(t => t.id !== S.user && t.rep * 1.3 + 4 >= p.value * 0.5);
+    if (!buyers.length) return;
+    const t = pick(buyers);
+    S.inbox.push({ id: S.nextBid++, pid: p.id, from: t.id, amount: Math.round(p.value * mult * 20) / 20, exp: S.round + 3 });
+  };
+  for (const p of listed) if (Math.random() < 0.4) tryBid(p, rnd(0.85, 1.15));
+  for (const p of stars) if (!p.listed && Math.random() < 0.04) tryBid(p, rnd(1.25, 1.6));
+  if (S.inbox.length) addNews(S, `You have ${S.inbox.length} transfer bid${S.inbox.length > 1 ? 's' : ''} waiting.`, 'info');
+}
+
+FM.answerBid = function (S, bidId, accept) {
+  const b = S.inbox.find(x => x.id === bidId); if (!b) return { ok: false, msg: 'That bid has expired.' };
+  S.inbox = S.inbox.filter(x => x !== b);
+  if (!accept) { FM.save(); return { ok: true, msg: 'Bid rejected.' }; }
+  const p = S.players[b.pid]; const err = FM.canSell(S, p);
+  if (err) return { ok: false, msg: err };
+  sellTo(S, p, b.from, b.amount); FM.save();
+  return { ok: true, msg: `${p.name} sold to ${S.teams[b.from].name} for ${FM.fmtM(b.amount)}.` };
+};
+
+// ---------- save / load ----------
+const KEY = 'touchline-save-v1';
+FM.serialize = () => { if (!FM.S) return null; const s = Object.assign({}, FM.S); delete s._names; return JSON.stringify(s); };
+FM.save = function () { try { const j = FM.serialize(); if (j) localStorage.setItem(KEY, j); } catch (e) {} };
+FM.hasSave = function () { try { return !!localStorage.getItem(KEY); } catch (e) { return false; } };
+FM.load = function (json) {
+  try { const j = json || localStorage.getItem(KEY); if (!j) return false; FM.S = JSON.parse(j); return true; } catch (e) { return false; }
+};
+FM.clearSave = function () { try { localStorage.removeItem(KEY); } catch (e) {} };
+})(typeof globalThis !== 'undefined' ? globalThis : window);
