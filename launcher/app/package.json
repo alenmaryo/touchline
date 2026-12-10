@@ -1,0 +1,10 @@
+{
+  "name": "dugout-launcher",
+  "productName": "Dugout",
+  "version": "1.0.0",
+  "description": "Personal game launcher with a library, playtime tracking and GitHub-based updates",
+  "main": "main.js",
+  "author": "alenmaryo",
+  "license": "MIT",
+  "dependencies": { "adm-zip": "^0.5.16" }
+}

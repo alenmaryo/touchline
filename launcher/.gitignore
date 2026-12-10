@@ -1,0 +1,5 @@
+node_modules/
+dist/
+# game files are copied from the repo root by scripts/sync-game.js
+app/games/touchline/*
+!app/games/touchline/manifest.json

@@ -4,7 +4,13 @@ A mobile-first, 2D football (soccer) manager game that runs entirely in the brow
 
 Pick a club from 12 fictional teams, set your formation and lineup, and watch your matches play out live on a 2D pitch. Manage a 22-round season: tactics, substitutions, transfers, finances and board confidence (you can get sacked).
 
-## Play
+## Download (Windows)
+
+Get `Touchline-Windows-x64.zip` from the [latest release](../../releases/latest), extract it and run `Dugout.exe`, then press Play on Touchline. The build is unsigned, so SmartScreen may warn: choose *More info*, then *Run anyway*.
+
+To publish a new build: open the **Actions** tab, pick **Build Windows download** and press **Run workflow** (or push a tag like `v1.2.0`). The launcher source is in [`launcher/`](launcher).
+
+## Play in the browser
 
 Open `index.html` in any modern browser, or serve the folder:
 
