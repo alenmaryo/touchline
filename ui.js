@@ -184,7 +184,7 @@ function miniTable(S, tab) {
   const i = tab.findIndex(r => r.id === S.user);
   const from = Math.max(0, Math.min(tab.length - 5, i - 2));
   const rows = tab.slice(from, from + 5);
-  return `<table class="tbl"><thead><tr><th>#</th><th>Club</th><th>P</th><th>GD</th><th>Pts</th></tr></thead><tbody>${rows.map(r => `<tr class="${r.id === S.user ? 'me' : ''}"><td>${r.pos}</td><td><div class="tn">${dot(S.teams[r.id].c1)}${esc(S.teams[r.id].name)}</div></td><td>${r.p}</td><td>${r.gd > 0 ? '+' : ''}${r.gd}</td><td><b>${r.pts}</b></td></tr>`).join('')}</tbody></table>`;
+  return `<table class="tbl"><thead><tr><th>#</th><th>Club</th><th>P</th><th>GD</th><th>Pts</th></tr></thead><tbody>${rows.map(r => `<tr class="${r.id === S.user ? 'me' : ''}"><td>${r.pos}</td><td><button class="tn linkbtn" data-a="clubview" data-t="${r.id}" aria-label="View squad">${dot(S.teams[r.id].c1)}${esc(S.teams[r.id].name)} <span class="mute">›</span></button></td><td>${r.p}</td><td>${r.gd > 0 ? '+' : ''}${r.gd}</td><td><b>${r.pts}</b></td></tr>`).join('')}</tbody></table>`;
 }
 A.autofix = () => { const S = FM.S, T = S.teams[S.user]; const n = FM.fixLineup(S, T); FM.save(); toast(n ? 'Lineup fixed.' : 'Lineup is fine.'); render(true); };
 
@@ -218,7 +218,7 @@ FM.sheets.player = function (s) {
   const T = S.teams[S.user], mine = p.tid === S.user;
   const keys = p.pos === 'GK' ? [['gk', 'GK'], ['phy', 'PHY'], ['pas', 'PAS'], ['pac', 'PAC']] : [['pac', 'PAC'], ['sho', 'SHO'], ['pas', 'PAS'], ['dri', 'DRI'], ['def', 'DEF'], ['phy', 'PHY']];
   const st = p.stats, club = p.tid >= 0 ? S.teams[p.tid].name : 'Free agent';
-  return `<div class="hd"><div class="sp"><h2>${esc(p.name)}</h2><div class="mute" style="font-size:14px">${posChip(p.pos)} &nbsp;${p.age} years · ${esc(club)}</div></div><button class="x" data-a="closeSheet" aria-label="Close">×</button></div>
+  return `<div class="hd">${s.from != null ? `<button class="x" data-a="clubback" data-t="${s.from}" aria-label="Back to squad">‹</button>` : ''}<div class="sp"><h2>${esc(p.name)}</h2><div class="mute" style="font-size:14px">${posChip(p.pos)} &nbsp;${p.age} years · ${esc(club)}</div></div><button class="x" data-a="closeSheet" aria-label="Close">×</button></div>
    <div class="row" style="align-items:flex-end;gap:18px;margin:6px 0 10px"><div><div class="micro">Overall</div><div class="big-ovr acc">${p.ovr}</div></div><div><div class="micro">Potential</div><div class="big-ovr" style="color:var(--mute)">${p.pot}</div></div><div class="sp"></div><div style="text-align:right"><div class="micro">Value</div><b class="num" style="font-size:20px">${fmtM(p.value)}</b><div class="mute" style="font-size:12px">Wage ${fmtM(p.wage)}/match</div></div></div>
    ${keys.map(([k, l]) => `<div class="att"><span class="micro">${l}</span>${bar(p[k], p[k] >= 75 ? '' : p[k] >= 55 ? 'blue' : 'warn')}<b class="num">${p[k]}</b></div>`).join('')}
    <div class="grid2" style="margin:12px 0"><div class="card"><div class="micro">Condition</div><div class="row" style="margin-top:6px">${bar(p.fit, fitCls(p.fit))}<b class="num">${p.fit}%</b></div><div class="mute" style="font-size:12px;margin-top:6px">Form ${p.form.toFixed(1)} ${p.inj > 0 ? '· Injured ' + p.inj : ''}${p.susp > 0 ? '· Banned ' + p.susp : ''}</div></div>
@@ -284,14 +284,14 @@ function leagueHTML(S) {
   let body = '';
   const tab = FM.table(S);
   if (UI.lg === 'table') {
-    body = `<div class="card flush scroll-x"><table class="tbl"><thead><tr><th>#</th><th>Club</th><th>P</th><th class="hide-s">W</th><th class="hide-s">D</th><th class="hide-s">L</th><th>GD</th><th>Pts</th><th class="hide-s">Form</th></tr></thead><tbody>${tab.map(r => `<tr class="${r.id === S.user ? 'me' : ''}"><td>${r.pos}</td><td><div class="tn">${dot(S.teams[r.id].c1)}${esc(S.teams[r.id].name)}</div></td><td>${r.p}</td><td class="hide-s">${r.w}</td><td class="hide-s">${r.d}</td><td class="hide-s">${r.l}</td><td>${r.gd > 0 ? '+' : ''}${r.gd}</td><td><b>${r.pts}</b></td><td class="hide-s">${formChips(r.form)}</td></tr>`).join('')}</tbody></table></div>`;
+    body = `<div class="card flush scroll-x"><table class="tbl"><thead><tr><th>#</th><th>Club</th><th>P</th><th class="hide-s">W</th><th class="hide-s">D</th><th class="hide-s">L</th><th>GD</th><th>Pts</th><th class="hide-s">Form</th></tr></thead><tbody>${tab.map(r => `<tr class="${r.id === S.user ? 'me' : ''}"><td>${r.pos}</td><td><button class="tn linkbtn" data-a="clubview" data-t="${r.id}" aria-label="View squad">${dot(S.teams[r.id].c1)}${esc(S.teams[r.id].name)} <span class="mute">›</span></button></td><td>${r.p}</td><td class="hide-s">${r.w}</td><td class="hide-s">${r.d}</td><td class="hide-s">${r.l}</td><td>${r.gd > 0 ? '+' : ''}${r.gd}</td><td><b>${r.pts}</b></td><td class="hide-s">${formChips(r.form)}</td></tr>`).join('')}</tbody></table></div><div class="mute" style="font-size:12.5px;text-align:center">Tap a club to see its squad.</div>`;
   } else if (UI.lg === 'fixtures') {
     const r = UI.lgRound == null ? Math.min(S.round, FM.ROUNDS - 1) : UI.lgRound;
     body = `<div class="row"><button class="btn sm" data-a="lground" data-d="-1" ${r <= 0 ? 'disabled' : ''}>‹</button><div class="sp" style="text-align:center"><b style="font-family:var(--disp);font-size:22px">MATCHDAY ${r + 1}</b></div><button class="btn sm" data-a="lground" data-d="1" ${r >= FM.ROUNDS - 1 ? 'disabled' : ''}>›</button></div>
     <div class="card flush">${S.fixtures[r].map((m, i) => {
       const H = S.teams[m.h], Aw = S.teams[m.a], mine = m.h === S.user || m.a === S.user;
       return `<button class="pl" style="grid-template-columns:1fr auto 1fr;${mine ? 'background:rgba(255,194,51,.09)' : ''}" data-a="fixture" data-r="${r}" data-i="${i}" ${m.done ? '' : 'disabled'}><span style="text-align:right;font-weight:${m.h === S.user ? 800 : 500}">${esc(H.name)}</span><b class="num" style="font-family:var(--disp);font-size:22px;min-width:64px;text-align:center">${m.done ? `${m.hg} - ${m.ag}` : '<span class="mute">v</span>'}</b><span style="font-weight:${m.a === S.user ? 800 : 500}">${esc(Aw.name)}</span></button>`;
-    }).join('')}</div><div class="mute" style="font-size:12.5px;text-align:center">Tap a played match for the scorers${''}.</div>`;
+    }).join('')}</div><div class="mute" style="font-size:12.5px;text-align:center">Tap a played match for the scorers.</div>`;
   } else {
     const sc = FM.scorers(S, 'goals'), as = FM.scorers(S, 'assists');
     const lst = (arr, key) => arr.length ? arr.map((p, i) => `<div class="row" style="padding:9px 14px;border-top:${i ? '1px solid var(--line)' : '0'};${p.tid === S.user ? 'background:rgba(255,194,51,.09)' : ''}"><span class="mute num" style="width:18px">${i + 1}</span>${dot(S.teams[p.tid].c1)}<span class="sp"><b>${esc(p.name)}</b> <span class="mute" style="font-size:12.5px">${esc(S.teams[p.tid].short)}</span></span><b class="num" style="font-size:18px">${p.stats[key]}</b></div>`).join('') : '<div class="mute" style="padding:14px">Nothing yet.</div>';
@@ -301,6 +301,18 @@ function leagueHTML(S) {
 }
 A.lgtab = d => { UI.lg = d.v; render(true); };
 A.lground = d => { const S = FM.S; const r = UI.lgRound == null ? Math.min(S.round, FM.ROUNDS - 1) : UI.lgRound; UI.lgRound = Math.max(0, Math.min(FM.ROUNDS - 1, r + +d.d)); render(true); };
+// ---------- other clubs' squads ----------
+FM.sheets.club = function (s) {
+  const S = FM.S, T = S.teams[s.tid]; if (!T) return '';
+  const pl = FM.squadOf(S, T).sort((a, b) => FM.POS_ORDER.indexOf(a.pos) - FM.POS_ORDER.indexOf(b.pos) || b.ovr - a.ovr);
+  const avg = Math.round(pl.slice().sort((a, b) => b.ovr - a.ovr).slice(0, 14).reduce((x, p) => x + p.ovr, 0) / Math.max(1, Math.min(14, pl.length)));
+  const row = FM.table(S).find(r => r.id === T.id);
+  return `<div class="hd"><div class="sp"><h2>${dot(T.c1)} ${esc(T.name)}</h2><div class="mute" style="font-size:14px">${row ? '#' + row.pos + ' · ' + row.pts + ' pts · ' : ''}Top-14 avg ${avg} · ${pl.length} players</div></div><button class="x" data-a="closeSheet" aria-label="Close">×</button></div>
+   <div class="card flush plist">${pl.map(p => `<button class="pl ${p.inj > 0 ? 'dim' : ''}" data-a="clubplayer" data-id="${p.id}" data-t="${T.id}"><span class="n">${p.num}</span><div><div class="nm">${esc(p.name)}${p.inj > 0 ? ' <span class="mute">· injured</span>' : ''}</div><div class="sl">${posChip(p.pos)}<span>${p.age}y</span><span>Value ${fmtM(p.value)}</span></div></div><div class="rt">${ovr(p.ovr)}</div></button>`).join('')}</div>`;
+};
+A.clubview = d => openSheet({ type: 'club', tid: +d.t });
+A.clubplayer = d => openSheet({ type: 'player', id: +d.id, from: +d.t });
+A.clubback = d => openSheet({ type: 'club', tid: +d.t });
 A.fixture = d => openSheet({ type: 'fixture', r: +d.r, i: +d.i });
 FM.sheets.fixture = function (s) {
   const S = FM.S, m = S.fixtures[s.r][s.i], H = S.teams[m.h], Aw = S.teams[m.a];
@@ -396,7 +408,7 @@ function seasonEndHTML(S) {
   return `<div class="page"><div class="sec"><h2>Season ${sm.season} complete</h2></div>
    <section class="card" style="text-align:center"><div class="micro">Champions</div><div style="display:flex;justify-content:center;margin:10px 0">${kit(champ.c1)}</div><div style="font-family:var(--disp);font-weight:900;font-size:38px;line-height:1;text-transform:uppercase">${esc(champ.name)}</div><div class="mute" style="margin-top:10px">You finished <b class="acc">${ord(sm.pos)}</b> · expected ${ord(sm.exp)}</div><div class="mute" style="margin-top:4px">Prize money <b class="good">+${fmtM(sm.prize)}</b> · Board confidence ${sm.delta >= 0 ? '+' : ''}${Math.round(sm.delta)} (now ${Math.round(S.board)}%)</div></section>
    <div class="grid2 stack">${sm.topScorer ? `<div class="card"><div class="micro">Golden boot</div><b style="font-size:18px">${esc(sm.topScorer.name)}</b><div class="mute">${sm.topScorer.goals} goals · ${esc(S.teams[sm.topScorer.tid] ? S.teams[sm.topScorer.tid].name : '')}</div></div>` : ''}${sm.best ? `<div class="card"><div class="micro">Player of the season</div><b style="font-size:18px">${esc(sm.best.name)}</b><div class="mute">avg rating ${sm.best.avg}</div></div>` : ''}</div>
-   <div class="card flush scroll-x"><table class="tbl"><thead><tr><th>#</th><th>Club</th><th>P</th><th>GD</th><th>Pts</th></tr></thead><tbody>${sm.table.map(r => `<tr class="${r.id === S.user ? 'me' : ''}"><td>${r.pos}</td><td><div class="tn">${dot(S.teams[r.id].c1)}${esc(S.teams[r.id].name)}</div></td><td>${r.p}</td><td>${r.gd > 0 ? '+' : ''}${r.gd}</td><td><b>${r.pts}</b></td></tr>`).join('')}</tbody></table></div>
+   <div class="card flush scroll-x"><table class="tbl"><thead><tr><th>#</th><th>Club</th><th>P</th><th>GD</th><th>Pts</th></tr></thead><tbody>${sm.table.map(r => `<tr class="${r.id === S.user ? 'me' : ''}"><td>${r.pos}</td><td><button class="tn linkbtn" data-a="clubview" data-t="${r.id}" aria-label="View squad">${dot(S.teams[r.id].c1)}${esc(S.teams[r.id].name)} <span class="mute">›</span></button></td><td>${r.p}</td><td>${r.gd > 0 ? '+' : ''}${r.gd}</td><td><b>${r.pts}</b></td></tr>`).join('')}</tbody></table></div>
    <div class="mute" style="font-size:13px">Next season: players age and develop, veterans retire and young talent arrives.</div>
    <div class="sticky-cta"><button class="btn pri block" data-a="newseason" style="min-height:54px;font-size:18px">Start season ${sm.season + 1}</button></div></div>`;
 }

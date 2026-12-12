@@ -214,3 +214,5 @@ h1,h2,h3{font-family:var(--disp);font-weight:800;letter-spacing:.02em;text-trans
 .hero-score .s{white-space:nowrap;font-family:var(--disp);font-weight:900;font-size:56px;line-height:1;font-variant-numeric:tabular-nums}
 .scorers{display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:13.5px;margin-top:10px}
 .scorers>div:nth-child(2){text-align:right}
+
+.linkbtn{background:none;border:0;color:inherit;font:inherit;padding:0;cursor:pointer;text-align:left;display:inline-flex;align-items:center;gap:8px}
