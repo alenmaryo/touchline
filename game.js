@@ -291,7 +291,15 @@ FM.applyUserResult = function (S, prep, res) {
   m.sc = res.goals.map(g => ({ pid: g.pid, aid: g.aid, min: g.clock, side: g.side }));
   m.rep = true;
   S.reports[S.season + ':' + prep.round] = { score: res.score, events: res.events.filter(e => e.type !== 'tackle' && e.type !== 'ko'), stats: res.stats, players: res.players, h: prep.hT.id, a: prep.aT.id };
-  for (const line of res.players) { const p = S.players[line.id]; if (p) applyPlayerLine(S, p, line); }
+  for (const line of res.players) {
+    const p = S.players[line.id]; if (!p) continue;
+    // result against a stronger / weaker side counts for more / less
+    const own = S.teams[p.tid], opp = S.teams[line.side === 0 ? prep.aT.id : prep.hT.id];
+    const [mg, tg] = line.side === 0 ? [res.score[0], res.score[1]] : [res.score[1], res.score[0]];
+    const adj = clamp((opp.q - own.q) / 40, -0.3, 0.3) * (mg > tg ? 1 : mg < tg ? 1 : 0.5);
+    line.rating = clamp(Math.round((line.rating + adj) * 10) / 10, 3, 10);
+    applyPlayerLine(S, p, line);
+  }
   // players who stayed on the bench are not touched
 };
 
@@ -340,6 +348,17 @@ FM.quickSim = function (S, m) {
     }
     for (const x of xi) {
       const p = x.p; p.stats.apps++; p.stats.mins += 90;
+      // computer-played matches also give a rating, so form (and prices) move for every club's players
+      const mine = n, theirs = side === 0 ? ag : hg, res = mine > theirs ? 0.3 : mine < theirs ? -0.25 : 0;
+      const gl = m.sc.filter(z => z.side === side && z.pid === p.id).length, as = m.sc.filter(z => z.side === side && z.aid === p.id).length;
+      const oq = side === 0 ? aT.q : hT.q, myq = side === 0 ? hT.q : aT.q;
+      let rt = 6.0 + randn() * 0.45 + gl * 1.0 + as * 0.6 + res + clamp((oq - myq) / 40, -0.3, 0.3) * (mine === theirs ? 0.5 : 1);
+      if (x.role === 'GK') rt += theirs === 0 ? 0.6 : -0.25 * theirs;
+      else if (x.role === 'CB' || x.role === 'LB' || x.role === 'RB') rt += theirs === 0 ? 0.5 : -0.12 * Math.min(theirs, 4);
+      else if (x.role === 'DM') rt += theirs === 0 ? 0.25 : -0.05 * Math.min(theirs, 4);
+      rt = clamp(Math.round(rt * 10) / 10, 3, 10);
+      p.stats.rsum += rt; p.formHist.push(rt); if (p.formHist.length > 5) p.formHist.shift();
+      p.form = Math.round(p.formHist.reduce((a, b) => a + b, 0) / p.formHist.length * 10) / 10;
       p.fit = clamp(Math.round(p.fit - rnd(20, 34) * (1.1 - p.phy / 200)), 20, 100);
       if (Math.random() < 0.011) p.inj = injuryLength();
       if (Math.random() < 0.012) { p.stats.yc++; p.ycAcc++; if (p.ycAcc >= 5) { p.ycAcc = 0; p.susp = 1; } }

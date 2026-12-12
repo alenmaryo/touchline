@@ -50,7 +50,7 @@ class Match {
       id: p.id, p, side, slotIdx, name: p.name, num: p.num, onPitch: true, injured: false, red: false, yc: 0,
       x: 0, y: 0, vx: 0, vy: 0, px: 0, py: 0, stam: clamp(p.fit == null ? 100 : p.fit, 35, 100),
       decT: 0, tackleCD: 0, rank: 99, dribT: null, noTouch: 0,
-      st: { goals: 0, assists: 0, shots: 0, sot: 0, passes: 0, passOk: 0, tackles: 0, fouls: 0, saves: 0, minOn: this.t, minOff: null }
+      st: { goals: 0, assists: 0, shots: 0, sot: 0, passes: 0, passOk: 0, tackles: 0, fouls: 0, saves: 0, blocks: 0, minOn: this.t, minOff: null }
     };
     this.applyRole(ep, T ? T.formation : this.teams[side].formation, slotIdx);
     return ep;
@@ -541,6 +541,7 @@ class Match {
     else { const k = rnd(2, 5) / d; tx = c.x + (gx - c.x) * k; ty = c.y + (W / 2 - c.y) * k; }
     c.st.shots++; T.stats.shots++;
     if (outcome === 'goal' || outcome === 'saved') { c.st.sot++; T.stats.sot++; }
+    if (outcome === 'blocked') { const [, blk] = this.nearestOpp(c.x, c.y, c.side, true); if (blk) blk.st.blocks = (blk.st.blocks || 0) + 1; }
     this.lastShot = { ep: c, dG };
     this.launch(c, { kind: 'shot', outcome, tx, ty, speed: 22 + c.sho * 0.12 });
   }
@@ -743,12 +744,20 @@ class Match {
         const s = ep.st, off = s.minOff == null ? total : s.minOff;
         const mins = Math.max(0, Math.round((off - s.minOn) / 60));
         if (!mins && !ep.onPitch && ep.subbed) continue;
-        let r = 6.0 + s.goals * 1.0 + s.assists * 0.6 + s.tackles * 0.12 + s.saves * 0.2 + s.sot * 0.1;
+        const def = ep.role === 'CB' || ep.role === 'LB' || ep.role === 'RB', dm = ep.role === 'DM';
+        const conceded = this.teams[1 - T.side].score;
+        let r = 6.0 + s.goals * 1.0 + s.assists * 0.6 + s.tackles * (def || dm ? 0.18 : 0.12) + s.saves * 0.2 + s.sot * 0.1 + (s.blocks || 0) * 0.25;
+        // defenders have few ways to earn a rating through goals, so the result at the back counts for them
+        if (def && mins >= 45) r += conceded === 0 ? 0.5 : -0.12 * Math.min(conceded, 4);
+        else if (dm && mins >= 45) r += conceded === 0 ? 0.25 : -0.05 * Math.min(conceded, 4);
         if (s.passes > 5) r += (s.passOk / s.passes - 0.75) * 1.2;
         r += won ? 0.3 : lost ? -0.25 : 0;
         if (ep.role === 'GK' && this.teams[1 - T.side].score === 0) r += 0.6;
         if (ep.role === 'GK') r -= this.teams[1 - T.side].score * 0.25;
         r -= ep.yc * 0.2 + (ep.red ? 1.3 : 0) + s.fouls * 0.1;
+        // played to exhaustion: a tired player drags the rating down; a short cameo counts for less either way
+        if (mins >= 20) r -= clamp((55 - ep.stam) / 55, 0, 1) * 0.4;
+        r = 6.0 + (r - 6.0) * (0.45 + 0.55 * Math.min(1, mins / 60));
         r = clamp(Math.round(r * 10) / 10, 3, 10);
         players.push({ id: ep.id, side: T.side, mins, goals: s.goals, assists: s.assists, shots: s.shots, sot: s.sot, passes: s.passes, passOk: s.passOk, tackles: s.tackles, fouls: s.fouls, saves: s.saves, yc: ep.yc, red: ep.red, injured: ep.injured, stam: Math.round(ep.stam), rating: r });
       }
