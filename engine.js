@@ -1,5 +1,7 @@
 (function (G) {
 'use strict';
+// Match-engine calibration (targets per match: ~2.6 goals, ~12-13 shots per team, ~0.3 penalties, ~0.05 red cards per team)
+const SHOT_RATE = 1.4, FINISHING = 1.55, PEN_AWARD = 0.1;
 const FM = G.FM;
 const { clamp, rnd, rint, pick, randn, FORMATIONS, compat } = FM;
 const L = 105, W = 68, DT = 0.2;
@@ -436,6 +438,7 @@ class Match {
     if (c.role !== 'GK' && dG < 31 && sp !== 'throw' && sp !== 'goalkick') {
       let ps = Math.pow((31 - dG) / 31, 1.6) * (0.1 + 0.035 * tac.mentality + 0.05 * (c.sho / 80));
       if (dG < 12) ps = Math.max(ps, 0.14 + 0.05 * tac.mentality);
+      ps *= SHOT_RATE * (c.sho > 0 ? 1 / (1 + 0.3 * c.st.shots) : 1); // players who already shot a lot look for a team-mate
       if (nd < 1.5) ps *= 0.7;
       if (Math.random() < ps) { this.shoot(c, dG, nd); return; }
     }
@@ -520,6 +523,7 @@ class Match {
     const angF = clamp(Math.abs(a1 - a2) / 0.64, 0.2, 1.4);
     let pg = 0.19 * angF * Math.exp(-dG / 8.5) * (0.55 + c.sho / 100 * 0.9) * (nd < 2 ? 0.7 : nd < 4 ? 0.88 : 1) / Math.pow(((gk ? gk.gk : 35) / 70), 0.8);
     pg *= 0.85 + 0.15 * c.stam / 100;
+    pg *= FINISHING;
     if (this.setPiece === 'free' && dG > 16) pg *= 0.6;
     pg = Math.min(pg, 0.6);
     const r = Math.random();
@@ -612,10 +616,12 @@ class Match {
 
   foul(def, att) {
     const DT_ = this.teams[def.side], AT = this.teams[att.side];
-    def.st.fouls++; DT_.stats.fouls++;
     const inBox = (att.side === 0 ? att.x > L - 16.5 : att.x < 16.5) && Math.abs(att.y - W / 2) < 20.15;
+    // attackers spend a lot of time in the box, but referees only give a penalty for a small share of contacts there
+    if (inBox && Math.random() > PEN_AWARD) { def.tackleCD = 1.5; return; }
+    def.st.fouls++; DT_.stats.fouls++;
     const r = Math.random(); let card = null;
-    if (r < 0.006) card = 'red'; else if (r < 0.006 + (inBox ? 0.25 : 0.17)) card = 'yellow';
+    if (r < 0.006) card = 'red'; else if (r < 0.006 + (inBox ? 0.2 : 0.12)) card = 'yellow';
     if (card === 'yellow') { def.yc++; DT_.stats.yellow++; if (def.yc >= 2) { card = 'red2'; } }
     this.ev('foul', def.side, `Foul by ${surname(def.name)} on ${surname(att.name)}` + (inBox ? ' in the box!' : '.'), { pid: def.id });
     if (card === 'yellow') this.ev('yellow', def.side, `Yellow card: ${def.name} (${DT_.name}).`, { pid: def.id });
