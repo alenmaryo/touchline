@@ -64,9 +64,12 @@ function removeFromTeam(S, team, p) {
 }
 
 // ---------- world ----------
+const ECON_SHIFT = 17;
+function setEcon(S) { FM.econShift = S.realPlayers ? ECON_SHIFT : 0; if (S.realPlayers && S.econ !== 2) { for (const p of Object.values(S.players)) { p.value = calcValue(p); p.wage = calcWage(p); delete p.paid; } S.econ = 2; } }
 FM.makeWorld = function (userTid, manager, opts) {
   const pool = opts && opts.usePool && FM.pool ? FM.poolDraft(FM.TEAMS, SQUAD_PLAN) : null;
-  const S = { v: 1, season: 1, round: 0, phase: 'season', user: userTid, manager: manager || 'Manager', nextPid: 1, nextBid: 1, players: {}, teams: [], fixtures: [], reports: {}, news: [], inbox: [], board: 60, cashHist: [], ledger: [], history: [], lastRound: [], seasonSummary: null, realPlayers: !!pool };
+  FM.econShift = pool ? ECON_SHIFT : 0;
+  const S = { v: 1, season: 1, round: 0, phase: 'season', user: userTid, manager: manager || 'Manager', nextPid: 1, nextBid: 1, players: {}, teams: [], fixtures: [], reports: {}, news: [], inbox: [], board: 60, cashHist: [], ledger: [], history: [], lastRound: [], seasonSummary: null, realPlayers: !!pool, econ: pool ? 2 : undefined };
   FM.TEAMS.forEach((d, i) => {
     const T = { id: i, name: d.name, short: d.short, c1: d.c1, c2: d.c2, rep: d.rep, q: d.q, cash: Math.round((6 + d.rep * 2.2) * 10) / 10,
       formation: pick(['4-4-2', '4-3-3', '4-2-3-1', '4-4-2', '4-3-3']), tactics: { mentality: 0, tempo: 0, press: 1, width: 0 },
@@ -630,7 +633,7 @@ FM.save = function () {
 };
 FM.hasSave = function () { try { return !!localStorage.getItem(KEY); } catch (e) { return false; } };
 FM.load = function (json) {
-  try { const j = json || localStorage.getItem(KEY); if (!j) return false; const S = JSON.parse(j); if (!S || S.v !== 1) return false; FM.S = S; return true; } catch (e) { return false; }
+  try { const j = json || localStorage.getItem(KEY); if (!j) return false; const S = JSON.parse(j); if (!S || S.v !== 1) return false; setEcon(S); FM.S = S; return true; } catch (e) { return false; }
 };
 FM.clearSave = function () { try { localStorage.removeItem(KEY); } catch (e) {} };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

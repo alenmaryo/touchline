@@ -85,7 +85,7 @@ FM.calcOvr = (p, pos) => {
   return Math.round(s);
 };
 FM.calcValue = p => {
-  let v = 0.4 * Math.exp((p.ovr - 50) / 8);
+  let v = 0.4 * Math.exp((p.ovr - (FM.econShift || 0) - 50) / 8); // econShift: real-player careers (ratings ~17 higher) use the same prices as fictional ones
   const a = p.age;
   v *= a <= 21 ? 1.4 : a <= 26 ? 1.15 : a <= 29 ? 1 : a <= 31 ? 0.7 : 0.4;
   if (a <= 23 && p.pot > p.ovr) v *= 1 + (p.pot - p.ovr) * 0.02;
