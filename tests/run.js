@@ -28,7 +28,7 @@ t('half-time and full-time clear pending restarts', () => {
 
 t('saved shots stay in play (not every rebound is a corner)', () => {
   let saves = 0, corners = 0;
-  for (let k = 0; k < 10; k++) {
+  for (let k = 0; k < 30; k++) {
     const S = FM.newGame(k % 12, 'T'); const m = FM.prepareUserMatch(S).match;
     while (m.state !== 'ended') { if (m.state === 'halftime') m.startSecondHalf(); m.step(); }
     for (const T of m.teams) { saves += T.stats.saves; corners += T.stats.corners; }

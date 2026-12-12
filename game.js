@@ -272,7 +272,7 @@ FM.prepareUserMatch = function (S) {
 };
 
 // ---------- applying results ----------
-function injuryLength() { const r = Math.random(); return r < 0.5 ? rint(1, 3) : r < 0.8 ? rint(4, 6) : r < 0.95 ? rint(7, 12) : rint(13, 20); }
+function injuryLength() { const r = Math.random(); return r < 0.6 ? rint(1, 2) : r < 0.88 ? rint(3, 5) : r < 0.98 ? rint(6, 9) : rint(10, 16); }
 
 function applyPlayerLine(S, p, line) {
   const st = p.stats;
@@ -281,7 +281,7 @@ function applyPlayerLine(S, p, line) {
   p.form = Math.round(p.formHist.reduce((a, b) => a + b, 0) / p.formHist.length * 10) / 10;
   p.fit = clamp(Math.round(Math.min(line.stam, p.fit) - 3 * line.mins / 90), 20, 100);
   if (line.injured) p.inj = injuryLength();
-  if (line.red) p.susp = Math.max(p.susp, Math.random() < 0.3 ? 2 : 1);
+  if (line.red) p.susp = Math.max(p.susp, Math.random() < 0.15 ? 2 : 1);
   if (line.yc) { p.ycAcc += line.yc; if (p.ycAcc >= 5) { p.ycAcc = 0; p.susp = Math.max(p.susp, 1); } }
 }
 
@@ -360,9 +360,9 @@ FM.quickSim = function (S, m) {
       p.stats.rsum += rt; p.formHist.push(rt); if (p.formHist.length > 5) p.formHist.shift();
       p.form = Math.round(p.formHist.reduce((a, b) => a + b, 0) / p.formHist.length * 10) / 10;
       p.fit = clamp(Math.round(p.fit - rnd(20, 34) * (1.1 - p.phy / 200)), 20, 100);
-      if (Math.random() < 0.011) p.inj = injuryLength();
+      if (Math.random() < 0.006) p.inj = injuryLength();
       if (Math.random() < 0.012) { p.stats.yc++; p.ycAcc++; if (p.ycAcc >= 5) { p.ycAcc = 0; p.susp = 1; } }
-      if (Math.random() < 0.0025) { p.susp = 1; p.stats.rc++; }
+      if (Math.random() < 0.001) { p.susp = 1; p.stats.rc++; }
     }
   }
   m.sc.sort((a, b) => parseInt(a.min) - parseInt(b.min));

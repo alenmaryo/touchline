@@ -606,7 +606,7 @@ class Match {
       const r = Math.random();
       if (r < pS) {
         opp.st.tackles++; O.stats.tackles++; this.dbg.tkW++;
-        if (Math.random() < 0.004 * 3) this.injure(c);
+        if (Math.random() < 0.006) this.injure(c);
         if (Math.random() < 0.72) { this.possess(opp); }
         else { const b = this.ball; b.owner = null; b.vx = rnd(-4, 4); b.vy = rnd(-4, 4); this.lastSide = opp.side; this.possSide = opp.side; opp.noTouch = this.t + 0.3; }
         if (Math.random() < 0.08) this.ev('tackle', opp.side, `${surname(opp.name)} wins the ball from ${surname(c.name)}.`);
@@ -622,7 +622,7 @@ class Match {
     if (inBox && Math.random() > PEN_AWARD) { def.tackleCD = 1.5; return; }
     def.st.fouls++; DT_.stats.fouls++;
     const r = Math.random(); let card = null;
-    if (r < 0.006) card = 'red'; else if (r < 0.006 + (inBox ? 0.2 : 0.12)) card = 'yellow';
+    if (r < 0.002) card = 'red'; else if (r < 0.002 + (inBox ? 0.14 : 0.09)) card = 'yellow';
     if (card === 'yellow') { def.yc++; DT_.stats.yellow++; if (def.yc >= 2) { card = 'red2'; } }
     this.ev('foul', def.side, `Foul by ${surname(def.name)} on ${surname(att.name)}` + (inBox ? ' in the box!' : '.'), { pid: def.id });
     if (card === 'yellow') this.ev('yellow', def.side, `Yellow card: ${def.name} (${DT_.name}).`, { pid: def.id });
@@ -631,7 +631,7 @@ class Match {
       this.ev('red', def.side, `RED CARD! ${def.name} (${DT_.name}) is sent off` + (card === 'red2' ? ' for a second yellow.' : '.'), { pid: def.id });
       if (DT_.isUser) this.alerts.push({ type: 'red', ep: def });
     }
-    if (Math.random() < 0.02) this.injure(att);
+    if (Math.random() < 0.01) this.injure(att);
     if (inBox) this.penalty(att.side, att); else this.restart('free', att.side, att.x, att.y, att);
   }
 
