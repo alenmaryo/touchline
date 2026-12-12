@@ -339,7 +339,8 @@ function marketHTML(S, T) {
      <div class="card flush plist" id="mklist">${marketList(S)}</div>`;
   } else if (UI.mk.tab === 'bids') {
     const tbl = FM.table(S);
-    body = S.inbox.length ? `<div class="stack">${S.inbox.map(b => {
+    const inbox = S.inbox.filter(b => S.players[b.pid] && S.teams[b.from]);
+    body = inbox.length ? `<div class="stack">${inbox.map(b => {
       const p = S.players[b.pid], F = S.teams[b.from], st = p.stats;
       const keys = (p.pos === 'GK' ? [['gk', 'GK'], ['phy', 'PHY']] : [['pac', 'PAC'], ['sho', 'SHO'], ['pas', 'PAS'], ['dri', 'DRI'], ['def', 'DEF'], ['phy', 'PHY']]).sort((x, y) => p[y[0]] - p[x[0]]).slice(0, 3);
       const diff = Math.round((b.amount / p.value - 1) * 100), fm = FM.formMul(p);

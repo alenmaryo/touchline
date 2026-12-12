@@ -274,6 +274,8 @@ FM.prepareUserMatch = function (S) {
 // ---------- applying results ----------
 function injuryLength() { const r = Math.random(); return r < 0.6 ? rint(1, 2) : r < 0.88 ? rint(3, 5) : r < 0.98 ? rint(6, 9) : rint(10, 16); }
 
+// beating a stronger side earns a bonus, losing to a weaker one costs; a draw counts half either way
+FM.oppAdj = (qDiff, mine, theirs) => { const d = clamp(qDiff / 40, -0.3, 0.3); return mine > theirs ? Math.max(0, d) : mine < theirs ? Math.min(0, d) : d * 0.5; };
 function applyPlayerLine(S, p, line) {
   const st = p.stats;
   st.apps++; st.goals += line.goals; st.assists += line.assists; st.mins += line.mins; st.rsum += line.rating; st.yc += line.yc; if (line.red) st.rc++;
@@ -296,7 +298,7 @@ FM.applyUserResult = function (S, prep, res) {
     // result against a stronger / weaker side counts for more / less
     const own = S.teams[p.tid], opp = S.teams[line.side === 0 ? prep.aT.id : prep.hT.id];
     const [mg, tg] = line.side === 0 ? [res.score[0], res.score[1]] : [res.score[1], res.score[0]];
-    const adj = clamp((opp.q - own.q) / 40, -0.3, 0.3) * (mg > tg ? 1 : mg < tg ? 1 : 0.5);
+    const adj = FM.oppAdj(opp.q - own.q, mg, tg);
     line.rating = clamp(Math.round((line.rating + adj) * 10) / 10, 3, 10);
     applyPlayerLine(S, p, line);
   }
@@ -352,7 +354,7 @@ FM.quickSim = function (S, m) {
       const mine = n, theirs = side === 0 ? ag : hg, res = mine > theirs ? 0.3 : mine < theirs ? -0.25 : 0;
       const gl = m.sc.filter(z => z.side === side && z.pid === p.id).length, as = m.sc.filter(z => z.side === side && z.aid === p.id).length;
       const oq = side === 0 ? aT.q : hT.q, myq = side === 0 ? hT.q : aT.q;
-      let rt = 6.0 + randn() * 0.45 + gl * 1.0 + as * 0.6 + res + clamp((oq - myq) / 40, -0.3, 0.3) * (mine === theirs ? 0.5 : 1);
+      let rt = 6.0 + randn() * 0.45 + gl * 1.0 + as * 0.6 + res + FM.oppAdj(oq - myq, mine, theirs);
       if (x.role === 'GK') rt += theirs === 0 ? 0.6 : -0.25 * theirs;
       else if (x.role === 'CB' || x.role === 'LB' || x.role === 'RB') rt += theirs === 0 ? 0.5 : -0.12 * Math.min(theirs, 4);
       else if (x.role === 'DM') rt += theirs === 0 ? 0.25 : -0.05 * Math.min(theirs, 4);
@@ -480,7 +482,7 @@ function trainUser(S, T) {
   for (const id of T.squad) {
     const p = S.players[id];
     if (it.inj && p.inj <= 0 && Math.random() < it.inj) { p.inj = rint(1, 3); addNews(S, `${p.name} picked up a knock in training (${p.inj} match${p.inj > 1 ? 'es' : ''}).`, 'warn'); continue; }
-    if (p.age > 29 || p.ovr >= p.pot && p.age > 23) continue;
+    if (p.age > 29 || p.ovr >= p.pot) continue;
     const base = p.age <= 21 ? 0.10 : p.age <= 24 ? 0.07 : 0.035;
     let ch = base * (T.training === 'balanced' ? 0.7 : 1) * it.gain * info.coachMul;
     const own = p.focus && (p.pos === 'GK' ? ['gk', 'phy'] : FM.ATTRS).includes(p.focus);
@@ -529,7 +531,7 @@ FM.startNextSeason = function (S) {
     if (p.pot < p.ovr) p.pot = p.ovr;
     p.fit = 100; p.inj = 0; p.susp = 0; p.ycAcc = 0; p.form = 6.5; p.formHist = [];
     p.stats = { apps: 0, goals: 0, assists: 0, rsum: 0, mins: 0, yc: 0, rc: 0 };
-    p.askMult = rnd(1, 1.3);
+    p.askMult = rnd(1, 1.12);
   }
   // academy: the user's youngest players can raise their ceiling
   { const U = S.teams[S.user], ac = (U && U.academy) || 0; if (ac) for (const id of U.squad) { const p = S.players[id]; if (p && p.age <= 21 && Math.random() < 0.22 * ac) { const up = rint(1, 2); p.pot = Math.min(96, p.pot + up); addNews(S, `${p.name}'s potential rose by ${up} thanks to your academy.`, 'good'); } } }
@@ -549,6 +551,7 @@ FM.startNextSeason = function (S) {
   // refill squads
   for (const T of S.teams) fillSquad(S, T);
   for (const k of Object.keys(S.reports)) if (!k.startsWith((S.season + 1) + ':')) delete S.reports[k];
+  S.inbox = [];
   S.season++; S.round = 0; S.phase = 'season'; S.fixtures = makeFixtures(S.teams.length); S.lastRound = []; S.seasonSummary = null;
   const user = S.teams[S.user];
   for (const t of S.teams) if (t.id !== S.user) t.cash = Math.round((t.cash + 3 + t.rep * 0.5) * 100) / 100;
@@ -617,6 +620,7 @@ FM.makeOffer = function (S, pid, amount) {
   if (user.squad.length >= 28) return { ok: false, msg: 'Your squad is full (28). Sell someone first.' };
   const ask = FM.askPrice(S, p);
   const seller = p.tid >= 0 ? S.teams[p.tid] : null;
+  if (p.tid === -1 && p.releasedBy === S.user && p.releasedSeason === S.season) return { ok: false, msg: 'You released ' + p.name + ' this season. He will not come back until next season.' };
   if (amount > user.cash + 1e-9) return { ok: false, msg: 'You cannot afford that offer.' };
   if (seller) {
     if (seller.squad.length <= 17) return { ok: false, msg: seller.name + ' will not sell: their squad is too thin.' };
@@ -656,7 +660,7 @@ function sellTo(S, p, tid, amount) {
       if (!w) break; removeFromTeam(S, buyer, w); w.tid = -1;
     }
     buyer.lineup = FM.autoPick(S, buyer, buyer.formation).ids;
-  } else p.tid = -1;
+  } else { p.tid = -1; p.releasedBy = S.user; p.releasedSeason = S.season; }
   FM.fixLineup(S, user);
   addNews(S, `Sold ${p.name} for ${FM.fmtM(amount)}.`, 'info');
 }
@@ -673,13 +677,16 @@ FM.quickSell = function (S, pid) {
 };
 
 function genBids(S) {
-  S.inbox = S.inbox.filter(b => b.exp > S.round);
+  S.inbox = S.inbox.filter(b => b.exp > S.round && S.players[b.pid] && S.players[b.pid].tid === S.user);
   const user = S.teams[S.user];
   const listed = user.squad.map(id => S.players[id]).filter(p => p.listed);
   const stars = user.squad.map(id => S.players[id]).sort((a, b) => b.ovr - a.ovr).slice(0, 4);
   const tryBid = (p, mult) => {
     if (S.inbox.some(b => b.pid === p.id)) return;
-    const amount = Math.round(p.value * FM.formMul(p) * mult * 20) / 20;
+    let amount = p.value * FM.formMul(p) * mult;
+    // no buy-cheap-sell-dear loop inside one season: clubs pay at most 25% over what you paid (or +0.5M)
+    if (p.paid != null) amount = Math.min(amount, Math.max(p.paid * 1.25, p.paid + 0.5));
+    amount = Math.round(amount * 20) / 20;
     // the buyer must want him (reputation) and be able to pay (cash)
     const buyers = S.teams.filter(t => t.id !== S.user && t.rep * 1.3 + 4 >= p.value * 0.5 && t.cash >= amount);
     if (!buyers.length) return;
@@ -693,13 +700,14 @@ function genBids(S) {
 
 FM.answerBid = function (S, bidId, accept) {
   const b = S.inbox.find(x => x.id === bidId); if (!b) return { ok: false, msg: 'That bid has expired.' };
-  S.inbox = S.inbox.filter(x => x !== b);
-  if (!accept) { FM.save(); return { ok: true, msg: 'Bid rejected.' }; }
+  const drop = () => { S.inbox = S.inbox.filter(x => x !== b); };
+  if (!accept) { drop(); FM.save(); return { ok: true, msg: 'Bid rejected.' }; }
   const p = S.players[b.pid];
-  if (!p || p.tid !== S.user || !S.teams[S.user].squad.includes(p.id)) { FM.save(); return { ok: false, msg: 'That player is no longer in your squad.' }; }
+  if (!p || p.tid !== S.user || !S.teams[S.user].squad.includes(p.id)) { drop(); FM.save(); return { ok: false, msg: 'That player is no longer in your squad.' }; }
   const err = FM.canSell(S, p);
-  if (err) return { ok: false, msg: err };
-  if (S.teams[b.from].cash + 1e-9 < b.amount) return { ok: false, msg: S.teams[b.from].name + ' can no longer afford this bid.' };
+  if (err) return { ok: false, msg: err }; // the bid stays: free a slot and accept it later
+  if (S.teams[b.from].cash + 1e-9 < b.amount) { drop(); FM.save(); return { ok: false, msg: S.teams[b.from].name + ' can no longer afford this bid.' }; }
+  drop();
   sellTo(S, p, b.from, b.amount); FM.save();
   return { ok: true, msg: `${p.name} sold to ${S.teams[b.from].name} for ${FM.fmtM(b.amount)}.` };
 };
@@ -722,7 +730,7 @@ FM.repairSave = function (S) {
     const keep = [], seen = new Set();
     for (const id of T.squad) { const p = S.players[id]; if (p && p.tid === T.id && !seen.has(id)) { keep.push(id); seen.add(id); } else n++; }
     T.squad = keep;
-    T.lineup = T.lineup.map(id => id != null && seen.has(id) ? id : (id != null && (n++, null)));
+    T.lineup = T.lineup.map(id => id == null || id === false ? null : seen.has(id) ? id : (n++, null));
   }
   for (const p of Object.values(S.players)) if (p.tid >= 0) { const T = S.teams[p.tid]; if (T && !T.squad.includes(p.id)) { T.squad.push(p.id); n++; } }
   if (n) FM.fixLineup(S, S.teams[S.user]);

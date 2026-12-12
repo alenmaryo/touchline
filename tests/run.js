@@ -116,4 +116,38 @@ t('two-season smoke run', () => {
     FM.startNextSeason(S);
   }
 });
+t('released players cannot be re-signed in the same season', () => {
+  const S = FM.newGame(5, 'T'), U = S.teams[5], p = S.players[U.squad.find(i => S.players[i].pos === 'CM')];
+  assert(FM.quickSell(S, p.id).ok); assert(!FM.makeOffer(S, p.id, FM.askPrice(S, p)).ok);
+});
+
+t('bids for a player bought this season are capped', () => {
+  const S = FM.newGame(5, 'T'), fa = Object.values(S.players).filter(p => p.tid === -1).sort((a, b) => b.value - a.value)[0];
+  const ask = FM.askPrice(S, fa); assert(FM.makeOffer(S, fa.id, ask).ok); FM.toggleList(S, fa.id);
+  for (let i = 0; i < 12 && !S.inbox.some(b => b.pid === fa.id); i++) { const prep = FM.prepareUserMatch(S), m = prep.match; while (m.state !== 'ended') { if (m.state === 'halftime') m.startSecondHalf(); m.step(); } FM.finishMatchday(S, prep, m.result()); }
+  for (const b of S.inbox.filter(b => b.pid === fa.id)) assert(b.amount <= Math.max(ask * 1.25, ask + 0.5) + 0.05, 'bid ' + b.amount + ' paid ' + ask);
+});
+
+t('bids are cleared at season start and a blocked bid is kept', () => {
+  const S = FM.newGame(5, 'T'), U = S.teams[5], gk = U.squad.find(i => S.players[i].pos === 'GK');
+  S.inbox.push({ id: 900, pid: gk, from: 0, amount: 1, exp: 5 });
+  assert(!FM.answerBid(S, 900, true).ok); assert(S.inbox.some(b => b.id === 900));
+  S.round = FM.ROUNDS; FM.startNextSeason(S); assert.strictEqual(S.inbox.length, 0);
+});
+
+t('empty line-up slots survive save and load', () => {
+  const store = {}; globalThis.localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } };
+  const S = FM.newGame(5, 'T'); S.teams[3].lineup[4] = null; FM.save(); assert(FM.load()); assert.strictEqual(FM.S.teams[3].lineup[4], null);
+});
+
+t('opponent adjustment follows the result', () => {
+  assert(FM.oppAdj(10, 3, 0) > 0); assert.strictEqual(FM.oppAdj(-10, 3, 0), 0);
+  assert(FM.oppAdj(-10, 0, 1) < 0); assert.strictEqual(FM.oppAdj(10, 0, 1), 0);
+});
+
+t('training stops at potential', () => {
+  const S = FM.newGame(5, 'T'), U = S.teams[5], y = S.players[U.squad[3]]; y.age = 22; y.pot = y.ovr; U.intensity = 'high'; U.coach = 5;
+  for (let i = 0; i < 10; i++) { const prep = FM.prepareUserMatch(S), m = prep.match; while (m.state !== 'ended') { if (m.state === 'halftime') m.startSecondHalf(); m.step(); } FM.finishMatchday(S, prep, m.result()); }
+  assert(y.ovr <= y.pot, y.ovr + ' > ' + y.pot);
+});
 console.log(n + ' tests passed');
