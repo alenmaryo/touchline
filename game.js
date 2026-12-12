@@ -73,7 +73,7 @@ FM.makeWorld = function (userTid, manager, opts) {
   FM.TEAMS.forEach((d, i) => {
     const T = { id: i, name: d.name, short: d.short, c1: d.c1, c2: d.c2, rep: d.rep, q: d.q, cash: Math.round((6 + d.rep * 2.2) * 10) / 10,
       formation: pick(['4-4-2', '4-3-3', '4-2-3-1', '4-4-2', '4-3-3']), tactics: { mentality: 0, tempo: 0, press: 1, width: 0 },
-      squad: [], lineup: [], listed: [], training: 'balanced', style: { press: pick([0, 1, 1, 2]), tempo: pick([-1, 0, 0, 1]), width: pick([-1, 0, 0, 1]) } };
+      squad: [], lineup: [], listed: [], training: 'balanced', intensity: 'normal', coach: 1, academy: 0, style: { press: pick([0, 1, 1, 2]), tempo: pick([-1, 0, 0, 1]), width: pick([-1, 0, 0, 1]) } };
     S.teams.push(T);
     for (const [pos, n] of SQUAD_PLAN) for (let k = 0; k < n; k++) {
       const real = pool && pool.slots[i + ':' + pos + ':' + k];
@@ -399,7 +399,7 @@ FM.finishMatchday = function (S, prep, res) {
   }
   S.lastRound = ms.map(m => ({ h: m.h, a: m.a, hg: m.hg, ag: m.ag, user: m === prep.fixture }));
   // 4. recovery
-  const fitBoost = user.training === 'fitness' ? 6 : 0;
+  const fitBoost = (user.training === 'fitness' ? 6 : 0) + (INTENSITY[user.intensity || 'normal'] || INTENSITY.normal).fit;
   for (const p of Object.values(S.players)) {
     const b = p.tid === S.user ? fitBoost : 0;
     p.fit = Math.min(100, Math.round(p.fit + 24 + 0.2 * (100 - p.fit) + b));
@@ -407,7 +407,8 @@ FM.finishMatchday = function (S, prep, res) {
   // 5. finance
   const inc = FM.income(S, user), wages = FM.wageBill(S, user);
   const home = prep.fixture.h === S.user;
-  let net = inc.sponsor - wages; ledger(S, 'Sponsors', inc.sponsor); ledger(S, 'Wages', -wages);
+  const staff = FM.trainInfo(user).staff;
+  let net = inc.sponsor - wages - staff; ledger(S, 'Sponsors', inc.sponsor); ledger(S, 'Wages', -wages); if (staff > 0) ledger(S, 'Coaches and academy', -staff);
   if (home) { net += inc.gate; ledger(S, 'Gate receipts', inc.gate); }
   user.cash = Math.round((user.cash + net) * 100) / 100;
   S.cashHist.push(user.cash);
@@ -436,13 +437,56 @@ FM.finishMatchday = function (S, prep, res) {
   FM.save();
 };
 
+// ---------- training ----------
+const INTENSITY = {
+  low:    { label: 'Light',  gain: 0.6, fit: 4,  inj: 0,     note: 'slow progress, extra recovery, no training injuries' },
+  normal: { label: 'Normal', gain: 1,   fit: 0,  inj: 0,     note: 'standard progress' },
+  high:   { label: 'Hard',   gain: 1.7, fit: -6, inj: 0.012, note: 'fast progress, less recovery, small injury risk each week' }
+};
+FM.INTENSITY = INTENSITY;
+const COACH_COST = [3, 6, 10, 15], ACADEMY_COST = [4, 8, 13];
+FM.COACH_MAX = 5; FM.ACADEMY_MAX = 3;
+FM.trainInfo = function (T) {
+  const coach = T.coach || 1, academy = T.academy || 0;
+  return { coach, academy, intensity: T.intensity || 'normal', slots: 2 + Math.floor(coach / 2),
+    coachCost: coach < FM.COACH_MAX ? COACH_COST[coach - 1] : null, academyCost: academy < FM.ACADEMY_MAX ? ACADEMY_COST[academy] : null,
+    staff: Math.round((0.03 * (coach - 1) + 0.04 * academy) * 100) / 100, coachMul: 1 + 0.15 * (coach - 1) };
+};
+FM.setIntensity = function (S, v) { if (INTENSITY[v]) { S.teams[S.user].intensity = v; FM.save(); } };
+FM.upgradeCoach = function (S) {
+  const T = S.teams[S.user], i = FM.trainInfo(T); if (i.coachCost == null) return { ok: false, msg: 'Your coaching staff is already the best.' };
+  if (T.cash < i.coachCost) return { ok: false, msg: 'You need ' + FM.fmtM(i.coachCost) + ' for that.' };
+  T.cash = Math.round((T.cash - i.coachCost) * 100) / 100; T.coach = i.coach + 1; ledger(S, 'Coaching staff upgrade', -i.coachCost); FM.save();
+  return { ok: true, msg: 'Coaching staff upgraded to level ' + T.coach + '.' };
+};
+FM.upgradeAcademy = function (S) {
+  const T = S.teams[S.user], i = FM.trainInfo(T); if (i.academyCost == null) return { ok: false, msg: 'Your academy is already the best.' };
+  if (T.cash < i.academyCost) return { ok: false, msg: 'You need ' + FM.fmtM(i.academyCost) + ' for that.' };
+  T.cash = Math.round((T.cash - i.academyCost) * 100) / 100; T.academy = i.academy + 1; ledger(S, 'Academy upgrade', -i.academyCost); FM.save();
+  return { ok: true, msg: 'Academy upgraded to level ' + T.academy + '.' };
+};
+// one attribute a player trains on his own; limited by the coaching staff
+FM.setFocus = function (S, pid, key) {
+  const T = S.teams[S.user], p = S.players[pid]; if (!p || p.tid !== S.user) return { ok: false, msg: 'Not your player.' };
+  if (!key) { delete p.focus; FM.save(); return { ok: true, msg: 'Individual plan removed.' }; }
+  const valid = p.pos === 'GK' ? ['gk', 'phy'] : FM.ATTRS; if (!valid.includes(key)) return { ok: false, msg: 'That does not suit this position.' };
+  const used = T.squad.filter(id => S.players[id].focus && id !== pid).length, slots = FM.trainInfo(T).slots;
+  if (used >= slots) return { ok: false, msg: 'All ' + slots + ' individual plans are taken. Upgrade your coaches for more.' };
+  p.focus = key; FM.save(); return { ok: true, msg: 'Training plan set.' };
+};
 function trainUser(S, T) {
+  const info = FM.trainInfo(T), it = INTENSITY[info.intensity] || INTENSITY.normal;
   const focus = { attacking: ['sho', 'dri', 'pac'], defending: ['def', 'phy'], passing: ['pas', 'dri'], balanced: ['pac', 'sho', 'pas', 'dri', 'def', 'phy'], fitness: ['phy', 'pac'] }[T.training] || [];
   for (const id of T.squad) {
     const p = S.players[id];
+    if (it.inj && p.inj <= 0 && Math.random() < it.inj) { p.inj = rint(1, 3); addNews(S, `${p.name} picked up a knock in training (${p.inj} match${p.inj > 1 ? 'es' : ''}).`, 'warn'); continue; }
     if (p.age > 29 || p.ovr >= p.pot && p.age > 23) continue;
-    if (Math.random() < (p.age <= 22 ? 0.05 : 0.025) * (T.training === 'balanced' ? 0.7 : 1)) {
-      const keys = p.pos === 'GK' ? ['gk'] : focus;
+    const base = p.age <= 21 ? 0.10 : p.age <= 24 ? 0.07 : 0.035;
+    let ch = base * (T.training === 'balanced' ? 0.7 : 1) * it.gain * info.coachMul;
+    const own = p.focus && (p.pos === 'GK' ? ['gk', 'phy'] : FM.ATTRS).includes(p.focus);
+    if (own) ch *= 1.6;
+    if (Math.random() < Math.min(ch, 0.4)) {
+      const keys = own ? [p.focus] : p.pos === 'GK' ? ['gk'] : focus;
       const k = pick(keys); if (p[k] >= 95) continue;
       p[k]++; const old = p.ovr; refreshPlayer(p);
       if (p.ovr > old) addNews(S, `${p.name} has improved in training (${p.ovr} OVR).`, 'good');
@@ -487,6 +531,8 @@ FM.startNextSeason = function (S) {
     p.stats = { apps: 0, goals: 0, assists: 0, rsum: 0, mins: 0, yc: 0, rc: 0 };
     p.askMult = rnd(1, 1.3);
   }
+  // academy: the user's youngest players can raise their ceiling
+  { const U = S.teams[S.user], ac = (U && U.academy) || 0; if (ac) for (const id of U.squad) { const p = S.players[id]; if (p && p.age <= 21 && Math.random() < 0.22 * ac) { const up = rint(1, 2); p.pot = Math.min(96, p.pot + up); addNews(S, `${p.name}'s potential rose by ${up} thanks to your academy.`, 'good'); } } }
   // retirements
   for (const p of all) {
     if (p.age >= 35 && Math.random() < (p.age - 33) * 0.22 || p.age >= 39) {
