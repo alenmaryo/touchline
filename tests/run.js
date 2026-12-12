@@ -150,4 +150,15 @@ t('training stops at potential', () => {
   for (let i = 0; i < 10; i++) { const prep = FM.prepareUserMatch(S), m = prep.match; while (m.state !== 'ended') { if (m.state === 'halftime') m.startSecondHalf(); m.step(); } FM.finishMatchday(S, prep, m.result()); }
   assert(y.ovr <= y.pot, y.ovr + ' > ' + y.pot);
 });
+t('key moments freeze the match and resume after the shot', () => {
+  const S = FM.newGame(0, 'T'), prep = FM.prepareUserMatch(S), m = prep.match; m.opts.moments = true;
+  let n = 0;
+  while (m.state !== 'ended') {
+    if (m.state === 'halftime') m.startSecondHalf();
+    if (m.state === 'moment') { n++; assert(m.moment.c.side === prep.userSide && !m.setPiece); const t = m.t; m.step(); assert.strictEqual(m.t, t, 'clock must not run during a moment'); m.resolveMoment(n % 2 ? { x: 0.8, h: 0.4, power: 0.7 } : null); assert.strictEqual(m.state, 'play'); continue; }
+    m.step();
+  }
+  assert(n >= 1 && n <= 9, 'moments ' + n);
+  const m2 = FM.prepareUserMatch(FM.newGame(1, 'T')).match; let g = 0; while (m2.state !== 'ended' && g++ < 90000) { if (m2.state === 'halftime') m2.startSecondHalf(); assert(m2.state !== 'moment'); m2.step(); }
+});
 console.log(n + ' tests passed');

@@ -777,6 +777,11 @@ FM.answerBid = function (S, bidId, accept) {
   return { ok: true, msg: `${p.name} sold to ${S.teams[b.from].name} for ${FM.fmtM(b.amount)}.` };
 };
 
+// ---------- options (kept apart from the career save) ----------
+const OPT_KEY = 'touchline-opts';
+FM.opts = (() => { try { return Object.assign({ moments: true }, JSON.parse(localStorage.getItem(OPT_KEY) || '{}')); } catch (e) { return { moments: true }; } })();
+FM.setOpt = (k, v) => { FM.opts[k] = v; try { localStorage.setItem(OPT_KEY, JSON.stringify(FM.opts)); } catch (e) {} };
+
 // ---------- save / load ----------
 const KEY = 'touchline-save-v1';
 FM.serialize = () => { if (!FM.S) return null; const s = Object.assign({}, FM.S); delete s._names; delete s._aiMoved; return JSON.stringify(s); };

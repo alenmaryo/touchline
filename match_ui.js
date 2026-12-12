@@ -135,6 +135,7 @@ window.addEventListener('orientationchange', () => setTimeout(() => { if (demo.m
 // ---------------- match shell ----------------
 function startMatch() {
   const S = FM.S, prep = FM.prepareUserMatch(S);
+  prep.match.opts.moments = !!FM.opts.moments;
   UI.m = { prep, match: prep.match, speed: 1, paused: false, acc: 0, hold: 0, evIdx: 0, tab: 'feed', started: false, over: false, ht: false, sel: null, feed: [], hudT: 0, clk: '', flashT: 0, geom: null };
   UI.screen = 'match'; UI.sheet = null;
   FM.render();
@@ -153,7 +154,7 @@ FM.renderMatch = function () {
   const cv = $('#pc');
   cv.addEventListener('click', onCanvasTap);
   layout(); renderPanel(); syncCtl();
-  if (!M.started) showPre(); else if (M.over) showFT(); else if (m.state === 'halftime') showHT();
+  if (!M.started) showPre(); else if (M.over) showFT(); else if (m.state === 'halftime') showHT(); else if (m.state === 'moment') showMoment();
 };
 
 function layout() {
@@ -259,6 +260,7 @@ D.addEventListener('visibilitychange', () => { if (D.hidden && UI.m && UI.m.star
 
 function matchFrame(dt) {
   const M = UI.m, m = M.match;
+  m.opts.moments = !!FM.opts.moments && M.speed < 4; // no key moments at Max speed
   const running = M.started && !M.paused && !UI.sheet && !M.over && m.state === 'play';
   if (running) {
     if (M.hold > 0) M.hold -= dt * 1000;
@@ -296,11 +298,52 @@ function handleEvents(M) {
   }
   while (m.alerts.length) {
     const a = m.alerts.shift();
+    if (a.type === 'moment') { stop = true; showMoment(); continue; }
     if (a.type === 'injury' && !M.over) { M.paused = true; syncCtl(); stop = true; FM.openSheet({ type: 'manage', tab: 'subs', msg: `${a.ep.name} is injured. Make a substitution or play on.` }); }
   }
   if (M.tab === 'feed') renderPanel();
   return stop;
 }
+// ---------------- key moment: aim and shoot ----------------
+// Goal seen from the shooter. Aim units: x = -1 left post .. +1 right post, h = 0 ground .. 1 crossbar.
+const GX = 150, GW = 100, GY = 120, GH = 67, HOLD_MS = 900, WAIT_MS = 9000;
+function showMoment() {
+  const M = UI.m, m = M.match, mo = m.moment; if (!mo) return;
+  const wrap = $('.pitchwrap'); if (!wrap) return;
+  let el = $('#moment'); if (!el) { el = D.createElement('div'); el.id = 'moment'; wrap.appendChild(el); }
+  const c = mo.c, kx = GX + mo.kOff * 0.5 * GW;
+  el.innerHTML = `<div class="mom">
+    <div class="mom-hd"><span class="micro">${mo.minute}' · Big chance</span><b>${esc(c.name)}</b><span class="mute">Shooting ${Math.round(c.sho)} · ${Math.round(mo.dG)}m</span></div>
+    <svg id="momsvg" viewBox="0 0 300 150" aria-label="Aim your shot: press where to shoot, hold for power, release">
+      <rect x="0" y="0" width="300" height="150" fill="#123a24"/><rect x="0" y="${GY}" width="300" height="30" fill="#17502f"/>
+      <g stroke="rgba(255,255,255,.18)" stroke-width="1">${Array.from({ length: 9 }, (_, i) => `<line x1="${GX - GW + i * 25}" y1="${GY - GH}" x2="${GX - GW + i * 25}" y2="${GY}"/>`).join('')}${Array.from({ length: 3 }, (_, i) => `<line x1="${GX - GW}" y1="${GY - GH + (i + 1) * GH / 4}" x2="${GX + GW}" y2="${GY - GH + (i + 1) * GH / 4}"/>`).join('')}</g>
+      <path d="M${GX - GW} ${GY} V${GY - GH} H${GX + GW} V${GY}" fill="none" stroke="#fff" stroke-width="4"/>
+      <g opacity=".95"><rect x="${kx - 9}" y="${GY - 50}" width="18" height="34" rx="6" fill="#f2c94c"/><circle cx="${kx}" cy="${GY - 57}" r="7" fill="#e9c7a3"/><rect x="${kx - 22}" y="${GY - 48}" width="44" height="7" rx="3.5" fill="#f2c94c"/><rect x="${kx - 8}" y="${GY - 17}" width="6" height="17" fill="#222"/><rect x="${kx + 2}" y="${GY - 17}" width="6" height="17" fill="#222"/></g>
+      <g id="momaim" style="display:none"><circle r="9" fill="none" stroke="#fff" stroke-width="2"/><circle id="mompow" r="9" fill="none" stroke="var(--acc)" stroke-width="4" stroke-dasharray="0 100" transform="rotate(-90)"/></g>
+    </svg>
+    <div class="mom-bar"><div class="mom-sweet"></div><div id="mombar"></div></div>
+    <div class="mom-ft"><span class="mute" id="momhint">Press where to shoot, hold for power, release.</span><button class="btn sm" data-a="momAuto">Let him shoot</button></div>
+  </div>`;
+  const svg = $('#momsvg'), aimG = $('#momaim'), pw = $('#mompow'), bar = $('#mombar');
+  let t0 = 0, aim = null, raf2 = 0;
+  const toAim = e => { const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * 300, py = (e.clientY - r.top) / r.height * 150; return { px, py, x: (px - GX) / GW, h: clamp((GY - py) / GH, 0, 2) }; };
+  const power = () => Math.min(1.25, (performance.now() - t0) / HOLD_MS);
+  const draw = () => { if (!aim) return; const p = power(); aimG.setAttribute('transform', `translate(${aim.px} ${aim.py})`); pw.setAttribute('stroke-dasharray', `${Math.min(1, p) * 56.5} 100`); pw.setAttribute('stroke', p > 0.85 ? '#ff6a5a' : p >= 0.45 ? '#43d17a' : 'var(--acc)'); bar.style.width = Math.min(100, p / 1.25 * 100) + '%'; bar.style.background = p > 0.85 ? '#ff6a5a' : p >= 0.45 ? '#43d17a' : 'var(--acc)'; raf2 = requestAnimationFrame(draw); };
+  svg.onpointerdown = e => { e.preventDefault(); try { svg.setPointerCapture(e.pointerId); } catch (x) {} aim = toAim(e); t0 = performance.now(); aimG.style.display = ''; clearTimeout(M.momT); cancelAnimationFrame(raf2); draw(); };
+  svg.onpointermove = e => { if (aim) { const a = toAim(e); aim.px = a.px; aim.py = a.py; aim.x = a.x; aim.h = a.h; } };
+  svg.onpointerup = e => { if (!aim) return; const p = power(); cancelAnimationFrame(raf2); finishMoment({ x: aim.x, h: aim.h, power: p }); };
+  svg.onpointercancel = () => { aim = null; cancelAnimationFrame(raf2); aimG.style.display = 'none'; };
+  clearTimeout(M.momT); M.momT = setTimeout(() => finishMoment(null), WAIT_MS);
+  drawNow(1);
+}
+function finishMoment(aim) {
+  const M = UI.m; if (!M) return; clearTimeout(M.momT);
+  const el = $('#moment'); if (el) el.remove();
+  if (M.match.state === 'moment') M.match.resolveMoment(aim);
+  M.acc = 0;
+}
+A.momAuto = () => finishMoment(null);
+
 function flash(big, small) {
   const o = $('#ovl'); if (!o) return;
   o.innerHTML = `<div class="flash">${esc(big)}<small>${esc(small)}</small></div>`;

@@ -1,6 +1,7 @@
 (function (G) {
 'use strict';
 // Match-engine calibration (targets per match: ~2.6 goals, ~12-13 shots per team, ~0.3 penalties, ~0.05 red cards per team)
+const MOMENT_GAP = 720; // at least 12 match minutes between two key moments
 const SHOT_RATE = 1.4, FINISHING = 1.55, PEN_AWARD = 0.1;
 const FM = G.FM;
 const { clamp, rnd, rint, pick, randn, FORMATIONS, compat } = FM;
@@ -440,7 +441,7 @@ class Match {
       if (dG < 12) ps = Math.max(ps, 0.14 + 0.05 * tac.mentality);
       ps *= SHOT_RATE * (c.sho > 0 ? 1 / (1 + 0.3 * c.st.shots) : 1); // players who already shot a lot look for a team-mate
       if (nd < 1.5) ps *= 0.7;
-      if (Math.random() < ps) { this.shoot(c, dG, nd); return; }
+      if (Math.random() < ps) { if (this.wantsMoment(c, dG)) this.startMoment(c, dG, nd); else this.shoot(c, dG, nd); return; }
     }
     if (sp === 'corner') { this.passTo(c, this.bestPass(c, nd, T, 'corner'), nd, true); return; }
     const best = this.bestPass(c, nd, T, sp);
@@ -515,8 +516,58 @@ class Match {
     this.launch(c, { kind: 'pass', tx, ty, speed, receiver: t, high: isHigh });
   }
 
-  shoot(c, dG, nd) {
-    const T = this.teams[c.side], O = this.teams[1 - c.side];
+  // ---------- key moments: the user takes the shot himself ----------
+  // Open-play chances only (no penalties, free kicks or corners). The match freezes in state 'moment'
+  // until resolveMoment() is called with the user's aim, or with null to let the player decide.
+  wantsMoment(c, dG) {
+    if (!this.opts.moments || this.moment || this.setPiece || c.role === 'GK') return false;
+    if (!this.teams[c.side].isUser || dG > 18) return false;
+    if (this.t - (this.lastMoment == null ? -1e9 : this.lastMoment) < MOMENT_GAP) return false;
+    return true;
+  }
+  startMoment(c, dG, nd) {
+    const O = this.teams[1 - c.side], gk = O.players.find(p => p.onPitch && p.role === 'GK');
+    const gx = c.side === 0 ? L : 0, sgn = c.side === 0 ? 1 : -1;
+    // keeper offset from the goal centre, as the shooter sees it (+ = shooter's right)
+    const kOff = gk ? clamp(((gk.y - W / 2) * sgn) / 3.66, -0.8, 0.8) : 0;
+    const angle = clamp(((c.y - W / 2) * sgn) / 20, -1, 1);
+    this.moment = { c, dG, nd, gkName: gk ? gk.name : null, gkv: gk ? gk.gk : 35, kOff, angle, minute: this.minute() };
+    this.lastMoment = this.t; this.state = 'moment';
+    c.vx = c.vy = 0;
+    this.alerts.push({ type: 'moment' });
+  }
+  resolveMoment(aim) {
+    const mo = this.moment; if (!mo) return null;
+    this.moment = null; this.state = 'play';
+    const c = mo.c;
+    if (!aim || !c.onPitch) { this.shoot(c, mo.dG, mo.nd); return null; }
+    const T = this.teams[c.side], O = this.teams[1 - c.side], gx = c.side === 0 ? L : 0, sgn = c.side === 0 ? 1 : -1;
+    const power = clamp(aim.power, 0, 1.25), over = Math.max(0, power - 0.85);
+    // better finishers hit what they aim at; overhit shots and long range spray
+    const sig = clamp(0.3 - c.sho * 0.0022, 0.08, 0.3) * (0.7 + mo.dG / 30) * (1 + over * 4);
+    const x = aim.x + randn() * sig, h = Math.max(0, aim.h + randn() * sig * 0.8 + over * 1.6);
+    let outcome;
+    const pBlock = mo.nd < 2 ? 0.2 : mo.nd < 4 ? 0.08 : 0.02;
+    if (Math.random() < pBlock) outcome = 'blocked';
+    else if (Math.abs(x) > 1 || h > 1) outcome = 'miss';
+    else {
+      const corner = clamp(Math.abs(x - mo.kOff * 0.5), 0, 1.2);  // distance from where the keeper stands
+      const powerF = power < 0.45 ? 0.45 + power : 1;
+      const pGoal = clamp((0.08 + 0.5 * corner) * powerF * (0.35 + 0.6 * Math.exp(-mo.dG / 20)) * Math.pow(70 / mo.gkv, 0.6) * (0.75 + c.sho / 300), 0.03, 0.85);
+      outcome = Math.random() < pGoal ? 'goal' : 'saved';
+    }
+    c.st.shots++; T.stats.shots++;
+    if (outcome === 'goal' || outcome === 'saved') { c.st.sot++; T.stats.sot++; }
+    if (outcome === 'blocked') { const [, blk] = this.nearestOpp(c.x, c.y, c.side, true); if (blk) blk.st.blocks = (blk.st.blocks || 0) + 1; }
+    let tx = gx + (c.side ? -0.4 : 0.4), ty = W / 2 + sgn * clamp(x, -2.4, 2.4) * 3.66;
+    if (outcome === 'blocked') { const d = hyp(gx - c.x, W / 2 - c.y) || 1, k = rnd(2, 5) / d; tx = c.x + (gx - c.x) * k; ty = c.y + (W / 2 - c.y) * k; }
+    this.lastShot = { ep: c, dG: mo.dG };
+    this.launch(c, { kind: 'shot', outcome, tx, ty, speed: 18 + power * 16 });
+    return { outcome, x, h };
+  }
+
+  shotOdds(c, dG, nd) {
+    const O = this.teams[1 - c.side];
     const gk = O.players.find(p => p.onPitch && p.role === 'GK');
     const gx = c.side === 0 ? L : 0;
     const a1 = Math.atan2(W / 2 - 3.66 - c.y, gx - c.x), a2 = Math.atan2(W / 2 + 3.66 - c.y, gx - c.x);
@@ -525,7 +576,12 @@ class Match {
     pg *= 0.85 + 0.15 * c.stam / 100;
     pg *= FINISHING;
     if (this.setPiece === 'free' && dG > 16) pg *= 0.6;
-    pg = Math.min(pg, 0.6);
+    return Math.min(pg, 0.6);
+  }
+
+  shoot(c, dG, nd) {
+    const T = this.teams[c.side], gx = c.side === 0 ? L : 0;
+    const pg = this.shotOdds(c, dG, nd);
     const r = Math.random();
     let outcome;
     if (r < pg) outcome = 'goal';

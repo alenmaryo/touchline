@@ -216,3 +216,12 @@ h1,h2,h3{font-family:var(--disp);font-weight:800;letter-spacing:.02em;text-trans
 .scorers>div:nth-child(2){text-align:right}
 
 .linkbtn{background:none;border:0;color:inherit;font:inherit;padding:0;cursor:pointer;text-align:left;display:inline-flex;align-items:center;gap:8px}
+
+#moment{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(4,12,8,.72);z-index:6;padding:10px}
+.mom{line-height:1.35;width:min(100%,520px);background:var(--card,#132a1f);border:1px solid var(--line);border-radius:16px;padding:12px;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+.mom-hd{display:flex;align-items:baseline;gap:4px 10px;flex-wrap:wrap;margin-bottom:8px}.mom-hd b{font-size:17px}
+#momsvg{width:100%;height:auto;display:block;border-radius:10px;touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none}
+.mom-bar{position:relative;height:10px;border-radius:5px;background:rgba(255,255,255,.1);margin:10px 0 8px;overflow:hidden}
+.mom-sweet{position:absolute;left:36%;width:32%;top:0;bottom:0;background:rgba(67,209,122,.25)}
+#mombar{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:5px}
+.mom-ft{display:flex;align-items:center;gap:10px;justify-content:space-between;font-size:13px}
