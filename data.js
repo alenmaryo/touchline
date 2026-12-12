@@ -84,10 +84,12 @@ FM.calcOvr = (p, pos) => {
   for (const k in w) s += p[k] * w[k];
   return Math.round(s);
 };
+// smooth age curve (17..36) instead of big steps between ages
+const AGE_MUL = [1.5, 1.47, 1.43, 1.4, 1.35, 1.28, 1.22, 1.17, 1.13, 1.09, 1.05, 1.0, 0.94, 0.86, 0.76, 0.64, 0.52, 0.42, 0.33, 0.25];
 const valueAt = (p, shift) => {
   let v = 0.4 * Math.exp((p.ovr - shift - 50) / 8);
   const a = p.age;
-  v *= a <= 21 ? 1.4 : a <= 26 ? 1.15 : a <= 29 ? 1 : a <= 31 ? 0.7 : 0.4;
+  v *= AGE_MUL[Math.max(17, Math.min(36, a)) - 17];
   if (a <= 23 && p.pot > p.ovr) v *= 1 + (p.pot - p.ovr) * 0.02;
   return Math.max(0.05, Math.round(v * 20) / 20);
 };

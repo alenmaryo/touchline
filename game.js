@@ -24,7 +24,7 @@ function makePlayer(S, pos, q, age, potBoost, name) {
   age = age || clamp(Math.round(randn() * 4 + 25.5), 17, 37);
   if (name && !S._names) S._names = new Set(Object.values(S.players).map(p => p.name));
   if (name) S._names.add(name);
-  const p = { id, name: name || uniqueName(S), age, pos, fit: 100, form: 6.5, formHist: [], inj: 0, susp: 0, ycAcc: 0, tid: -1, num: 0, listed: false, askMult: rnd(1, 1.3), stats: { apps: 0, goals: 0, assists: 0, rsum: 0, mins: 0, yc: 0, rc: 0 } };
+  const p = { id, name: name || uniqueName(S), age, pos, fit: 100, form: 6.5, formHist: [], inj: 0, susp: 0, ycAcc: 0, tid: -1, num: 0, listed: false, askMult: rnd(1, 1.12), stats: { apps: 0, goals: 0, assists: 0, rsum: 0, mins: 0, yc: 0, rc: 0 } };
   const pr = FM.PROFILE[pos];
   for (const k of ['pac', 'sho', 'pas', 'dri', 'def', 'phy', 'gk']) p[k] = clamp(Math.round(q + pr[k] + randn() * 4), 20, 96);
   for (let i = 0; i < 2; i++) {
