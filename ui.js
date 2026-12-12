@@ -338,9 +338,22 @@ function marketHTML(S, T) {
      <div class="row"><span class="micro">Max price</span><div class="seg sp">${[[0, 'Any'], [5, '€5M'], [15, '€15M'], [40, '€40M']].map(([v, l]) => `<button class="${UI.mk.maxPrice === v ? 'on' : ''}" data-a="mkprice" data-v="${v}">${l}</button>`).join('')}</div></div>
      <div class="card flush plist" id="mklist">${marketList(S)}</div>`;
   } else if (UI.mk.tab === 'bids') {
-    body = S.inbox.length ? `<div class="card flush plist">${S.inbox.map(b => {
-      const p = S.players[b.pid], F = S.teams[b.from];
-      return `<div style="padding:12px 14px;border-top:1px solid var(--line)"><div class="row"><span>${dot(F.c1)}</span><b class="sp">${esc(F.name)}</b><b class="num acc" style="font-size:18px">${fmtM(b.amount)}</b></div><div class="mute" style="font-size:13px;margin:4px 0 8px">for ${esc(p.name)} ${posChip(p.pos)} ${p.ovr} OVR · value ${fmtM(p.value)} · expires in ${b.exp - S.round} matchdays</div><div class="row"><button class="btn pri sp" data-a="bid" data-id="${b.id}" data-v="1">Accept</button><button class="btn sp" data-a="bid" data-id="${b.id}" data-v="0">Reject</button></div></div>`;
+    const tbl = FM.table(S);
+    body = S.inbox.length ? `<div class="stack">${S.inbox.map(b => {
+      const p = S.players[b.pid], F = S.teams[b.from], st = p.stats;
+      const keys = (p.pos === 'GK' ? [['gk', 'GK'], ['phy', 'PHY']] : [['pac', 'PAC'], ['sho', 'SHO'], ['pas', 'PAS'], ['dri', 'DRI'], ['def', 'DEF'], ['phy', 'PHY']]).sort((x, y) => p[y[0]] - p[x[0]]).slice(0, 3);
+      const diff = Math.round((b.amount / p.value - 1) * 100), fm = FM.formMul(p);
+      const inXI = T.lineup.includes(p.id), row = tbl.find(r => r.id === F.id);
+      const err = FM.canSell(S, p);
+      return `<div class="card" style="margin-top:8px">
+       <div class="row"><span>${dot(F.c1)}</span><b class="sp">${esc(F.name)}</b><b class="num acc" style="font-size:20px">${fmtM(b.amount)}</b></div>
+       <div class="mute" style="font-size:12.5px;margin:2px 0 10px">${row ? '#' + row.pos + ' in the league · ' : ''}expires in ${b.exp - S.round} matchday${b.exp - S.round > 1 ? 's' : ''}</div>
+       <button class="pl" style="padding:8px 0;border:0;background:none" data-a="player" data-id="${p.id}"><span class="n">${p.num}</span><div><div class="nm">${esc(p.name)} ${inXI ? '<span class="mute" style="font-size:12px">· in your XI</span>' : ''}${p.inj > 0 ? '<span class="bad" style="font-size:12px"> · injured ' + p.inj + '</span>' : ''}</div><div class="sl">${posChip(p.pos)}<span>${p.age}y</span><span>Form ${p.form.toFixed(1)}</span><span class="row" style="gap:4px">Fit ${bar(p.fit, fitCls(p.fit))}</span></div></div><div class="rt">${ovr(p.ovr)}</div></button>
+       <div class="grid2" style="margin:6px 0 10px;font-size:13px"><div><span class="micro">Potential</span> <b class="num">${p.pot}</b></div><div><span class="micro">Value</span> <b class="num">${fmtM(p.value)}</b> <span class="${diff >= 0 ? 'good' : 'bad'}">${diff >= 0 ? '+' : ''}${diff}%</span></div>
+        <div><span class="micro">This season</span> <b class="num">${st.apps}</b> apps · <b class="num">${st.goals}</b>G <b class="num">${st.assists}</b>A</div><div><span class="micro">Avg rating</span> <b class="num">${st.apps ? (st.rsum / st.apps).toFixed(1) : '-'}</b></div>
+        <div><span class="micro">Best</span> ${keys.map(([k, l]) => l + ' <b class="num">' + p[k] + '</b>').join(' · ')}</div><div><span class="micro">Wage</span> <b class="num">${fmtM(p.wage)}</b>/match</div></div>
+       <div class="mute" style="font-size:12.5px;margin-bottom:8px">${fm >= 1.04 ? 'Good form is pushing the price up (+' + Math.round((fm - 1) * 100) + '%). ' : fm <= 0.96 ? 'Poor form is pulling the price down (' + Math.round((fm - 1) * 100) + '%). ' : ''}${err ? '<span class="bad">' + esc(err) + '</span>' : ''}</div>
+       <div class="row"><button class="btn pri sp" data-a="bid" data-id="${b.id}" data-v="1" ${err ? 'disabled' : ''}>Accept</button><button class="btn sp" data-a="bid" data-id="${b.id}" data-v="0">Reject</button></div></div>`;
     }).join('')}</div>` : `<div class="card mute">No bids right now. List players for sale from the squad screen to attract offers.</div>`;
   } else {
     const L = FM.squadOf(S, T).filter(p => p.listed);
