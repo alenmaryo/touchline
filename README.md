@@ -10,6 +10,18 @@ Get `Touchline-Setup.exe` from the [latest release](../../releases/latest) and d
 
 To publish a new build: open the **Actions** tab, pick **Build Windows installer** and press **Run workflow** (or push a tag like `v1.2.0`). The launcher and installer source are in [`launcher/`](launcher).
 
+## Real players (optional)
+
+The game ships with fictional players only. You can fill the 12 fictional clubs with real names from your own file:
+
+1. Download `players.csv.gz` from [transfermarkt-datasets](https://github.com/dcaribou/transfermarkt-datasets) (CC0).
+2. Convert it: `node tools/convert-transfermarkt.js players.csv.gz my-players.json --leagues GB1,ES1,L1,IT1,FR1,TR1 --top 1500`
+3. In the game, open **New career**, press **Load player file** and pick `my-players.json`.
+
+Better players go to stronger clubs and ratings are blended with each club's strength, so the league stays balanced. The dataset has market values, not skill ratings, so ratings are estimated from value and age. The file stays in your browser (localStorage); existing careers are not affected. Please keep real-player data out of public repositories.
+
+File format: `{"format":"touchline-pool","version":1,"name":"...","players":[{"name":"...","age":25,"pos":"ST","ovr":78,"pot":80}]}` with `pos` one of GK, CB, LB, RB, DM, CM, AM, LW, RW, ST.
+
 ## Play in the browser
 
 Open `index.html` in any modern browser, or serve the folder:
@@ -31,6 +43,8 @@ Saves are stored in your browser's localStorage.
 ## Files
 
 - `data.js` – teams, formations, player rating helpers
+- `pool.js` – optional real-player file loader
+- `tools/` – converter for real-player data
 - `engine.js` – match simulation
 - `game.js` – world, season loop, transfers, saves
 - `ui.js`, `match_ui.js` – screens and canvas match renderer

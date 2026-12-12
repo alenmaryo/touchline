@@ -19,10 +19,12 @@ function uniqueName(S) {
   return pick(FM.FIRST) + ' ' + pick(FM.LAST);
 }
 
-function makePlayer(S, pos, q, age, potBoost) {
+function makePlayer(S, pos, q, age, potBoost, name) {
   const id = S.nextPid++;
   age = age || clamp(Math.round(randn() * 4 + 25.5), 17, 37);
-  const p = { id, name: uniqueName(S), age, pos, fit: 100, form: 6.5, formHist: [], inj: 0, susp: 0, ycAcc: 0, tid: -1, num: 0, listed: false, askMult: rnd(1, 1.3), stats: { apps: 0, goals: 0, assists: 0, rsum: 0, mins: 0, yc: 0, rc: 0 } };
+  if (name && !S._names) S._names = new Set(Object.values(S.players).map(p => p.name));
+  if (name) S._names.add(name);
+  const p = { id, name: name || uniqueName(S), age, pos, fit: 100, form: 6.5, formHist: [], inj: 0, susp: 0, ycAcc: 0, tid: -1, num: 0, listed: false, askMult: rnd(1, 1.3), stats: { apps: 0, goals: 0, assists: 0, rsum: 0, mins: 0, yc: 0, rc: 0 } };
   const pr = FM.PROFILE[pos];
   for (const k of ['pac', 'sho', 'pas', 'dri', 'def', 'phy', 'gk']) p[k] = clamp(Math.round(q + pr[k] + randn() * 4), 20, 96);
   for (let i = 0; i < 2; i++) {
@@ -62,23 +64,27 @@ function removeFromTeam(S, team, p) {
 }
 
 // ---------- world ----------
-FM.makeWorld = function (userTid, manager) {
-  const S = { v: 1, season: 1, round: 0, phase: 'season', user: userTid, manager: manager || 'Manager', nextPid: 1, nextBid: 1, players: {}, teams: [], fixtures: [], reports: {}, news: [], inbox: [], board: 60, cashHist: [], ledger: [], history: [], lastRound: [], seasonSummary: null };
+FM.makeWorld = function (userTid, manager, opts) {
+  const pool = opts && opts.usePool && FM.pool ? FM.poolDraft(FM.TEAMS, SQUAD_PLAN) : null;
+  const S = { v: 1, season: 1, round: 0, phase: 'season', user: userTid, manager: manager || 'Manager', nextPid: 1, nextBid: 1, players: {}, teams: [], fixtures: [], reports: {}, news: [], inbox: [], board: 60, cashHist: [], ledger: [], history: [], lastRound: [], seasonSummary: null, realPlayers: !!pool };
   FM.TEAMS.forEach((d, i) => {
     const T = { id: i, name: d.name, short: d.short, c1: d.c1, c2: d.c2, rep: d.rep, q: d.q, cash: Math.round((6 + d.rep * 2.2) * 10) / 10,
       formation: pick(['4-4-2', '4-3-3', '4-2-3-1', '4-4-2', '4-3-3']), tactics: { mentality: 0, tempo: 0, press: 1, width: 0 },
       squad: [], lineup: [], listed: [], training: 'balanced', style: { press: pick([0, 1, 1, 2]), tempo: pick([-1, 0, 0, 1]), width: pick([-1, 0, 0, 1]) } };
     S.teams.push(T);
     for (const [pos, n] of SQUAD_PLAN) for (let k = 0; k < n; k++) {
+      const real = pool && pool.slots[i + ':' + pos + ':' + k];
       const q = k === 0 ? d.q + rnd(0, 5) : d.q - 5 + randn() * 3.5;
-      const p = makePlayer(S, pos, clamp(Math.round(q), 38, 90));
+      const p = real ? makePlayer(S, pos, real.q, real.age, 0, real.name) : makePlayer(S, pos, clamp(Math.round(q), 38, 90));
+      if (real) { if (real.age <= 23) p.pot = p.ovr + Math.max(0, real.pot); p.value = calcValue(p); p.wage = calcWage(p); }
       S.players[p.id] = p; addToTeam(S, T, p);
     }
   });
   // free agents
   for (let i = 0; i < 34; i++) {
     const pos = pick(POS_ORDER);
-    const p = makePlayer(S, pos, rint(42, 63)); S.players[p.id] = p;
+    const j = pool ? pool.leftover.findIndex(x => x.pos === pos) : -1, real = j >= 0 ? pool.leftover.splice(j, 1)[0] : null;
+    const p = real ? makePlayer(S, pos, rint(42, 63), real.age, 0, real.name) : makePlayer(S, pos, rint(42, 63)); S.players[p.id] = p;
   }
   for (let i = 0; i < 6; i++) {
     const pos = pick(['CM', 'AM', 'LW', 'RW', 'ST', 'CB', 'LB', 'RB', 'DM']);
@@ -89,7 +95,7 @@ FM.makeWorld = function (userTid, manager) {
   addNews(S, 'Welcome to ' + S.teams[userTid].name + '. The board expects ' + expectation(S, userTid).toLowerCase() + '.');
   return S;
 };
-FM.newGame = function (userTid, manager) { FM.S = FM.makeWorld(userTid, manager); return FM.S; };
+FM.newGame = function (userTid, manager, opts) { FM.S = FM.makeWorld(userTid, manager, opts); return FM.S; };
 
 function makeFixtures(n) {
   const ids = [...Array(n).keys()]; for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }

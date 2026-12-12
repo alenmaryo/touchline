@@ -79,6 +79,16 @@ function titleHTML() {
 A.titleNew = () => { UI.setup.armed = false; UI.screen = 'setup'; render(); };
 A.continue = () => { if (FM.load()) { enterHub(); } else toast('No save found.'); };
 
+function poolCard() {
+  const P = FM.pool, input = '<input id="poolfile" type="file" accept=".json,application/json" hidden>';
+  if (!P) return `<div class="card"><div class="micro" style="margin-bottom:6px">Real players (optional)</div><div class="mute" style="font-size:13px;line-height:1.4;margin-bottom:10px">Load a player file to fill the fictional clubs with real names. Make one with <b>tools/convert-transfermarkt.js</b> (see the README). The file stays in your browser.</div><button class="btn" data-a="poolPick">Load player file</button>${input}</div>`;
+  const on = UI.setup.usePool !== false;
+  return `<div class="card"><div class="micro" style="margin-bottom:6px">Real players</div><div style="margin-bottom:10px"><b>${esc(P.name)}</b> <span class="mute">· ${P.players.length} players loaded</span></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ${on ? 'pri' : ''}" data-a="poolToggle">${on ? 'Using in new career' : 'Not used'}</button><button class="btn" data-a="poolPick">Replace file</button><button class="btn" data-a="poolRemove">Remove</button></div>${input}</div>`;
+}
+A.poolPick = () => { const el = $('#poolfile'); if (el) el.click(); };
+A.poolToggle = () => { UI.setup.usePool = UI.setup.usePool === false; render(true); };
+A.poolRemove = () => { FM.poolClear(); UI.setup.usePool = true; render(true); toast('Player file removed'); };
 function setupHTML() {
   const rows = FM.TEAMS.map((t, i) => {
     const sel = UI.setup.tid === i;
@@ -87,6 +97,7 @@ function setupHTML() {
   }).join('');
   return `<div class="page" style="padding-bottom:110px"><div class="sec"><h2>New career</h2></div>
    <div class="card"><div class="micro" style="margin-bottom:6px">Your name</div><input id="mname" class="input" maxlength="24" placeholder="Manager name" value="${esc(UI.setup.name)}" autocomplete="off"></div>
+   ${poolCard()}
    <div class="sec"><h2>Choose your club</h2></div><div class="club-pick">${rows}</div>
    <div class="sticky-cta"><button class="btn pri block" data-a="setupGo" style="min-height:54px;font-size:18px">${UI.setup.armed ? 'Replace saved career and start' : 'Start as ' + esc(FM.TEAMS[UI.setup.tid].name) + ' manager'}</button></div></div>`;
 }
@@ -95,7 +106,7 @@ A.setupGo = () => {
   const n = ($('#mname') && $('#mname').value.trim()) || 'The Gaffer';
   UI.setup.name = n;
   if (FM.hasSave() && !UI.setup.armed) { UI.setup.armed = true; toast('This replaces your saved career. Tap again to confirm.'); render(true); return; }
-  UI.setup.armed = false; FM.newGame(UI.setup.tid, n); FM.save(); enterHub();
+  UI.setup.armed = false; FM.newGame(UI.setup.tid, n, { usePool: !!FM.pool && UI.setup.usePool !== false }); FM.save(); enterHub();
 };
 function enterHub() { UI.screen = 'hub'; UI.tab = 'home'; UI.sel = null; UI.sheet = null; UI.lgRound = null; routeAfter(); }
 function routeAfter() {
@@ -404,6 +415,18 @@ D.addEventListener('click', e => {
   if (!el) return;
   const fn = A[el.dataset.a];
   if (fn) { e.preventDefault(); fn(el.dataset, el, e); }
+});
+D.addEventListener('change', e => {
+  if (e.target.id !== 'poolfile' || !e.target.files[0]) return;
+  const f = e.target.files[0];
+  if (f.size > 8 * 1024 * 1024) { toast('File is too large (max 8 MB)'); return; }
+  f.text().then(t => {
+    let obj; try { obj = JSON.parse(t); } catch (err) { toast('That is not valid JSON'); return; }
+    const r = FM.poolSet(obj);
+    if (!r.ok) { toast(r.error); return; }
+    UI.setup.usePool = true; render(true);
+    toast(r.pool.players.length + ' players loaded' + (r.rejected ? ' (' + r.rejected + ' skipped)' : '') + (r.notSaved ? ' - not saved, storage is full' : ''));
+  }).catch(() => toast('Could not read the file'));
 });
 D.addEventListener('input', e => {
   if (e.target.id === 'mkq') { UI.mk.q = e.target.value; const el = $('#mklist'); if (el) el.innerHTML = marketList(FM.S); }
