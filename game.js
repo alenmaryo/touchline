@@ -665,19 +665,31 @@ FM.askPrice = function (S, p) {
   return Math.round(p.value * FM.formMul(p) * p.askMult * (isStar(S, p) ? 1.4 : 1) * 20) / 20;
 };
 
-FM.market = function (S, f) {
+// Transfer search. Returns every match, sorted; callers page through it.
+// f: grp, pos, q, free, affordable, minPrice, maxPrice, minOvr, minAge, maxAge, sort (ovr|pot|price|age|value), dir (asc|desc)
+const DEF_DIR = { ovr: 'desc', pot: 'desc', value: 'desc', price: 'asc', age: 'asc' };
+FM.sortDir = key => DEF_DIR[key] || 'desc';
+FM.marketAll = function (S, f) {
   f = f || {};
+  const price = new Map(), pr = p => { let v = price.get(p.id); if (v == null) { v = FM.askPrice(S, p); price.set(p.id, v); } return v; };
+  const cash = S.teams[S.user].cash;
   let arr = Object.values(S.players).filter(p => p.tid !== S.user);
   if (f.grp) arr = arr.filter(p => FM.GROUP[p.pos] === f.grp);
   if (f.pos) arr = arr.filter(p => p.pos === f.pos);
-  if (f.q) arr = arr.filter(p => p.name.toLowerCase().includes(f.q.toLowerCase()));
+  if (f.q) { const q = f.q.toLowerCase(); arr = arr.filter(p => p.name.toLowerCase().includes(q)); }
   if (f.free) arr = arr.filter(p => p.tid === -1);
+  if (f.minOvr) arr = arr.filter(p => p.ovr >= f.minOvr);
+  if (f.minAge) arr = arr.filter(p => p.age >= f.minAge);
   if (f.maxAge) arr = arr.filter(p => p.age <= f.maxAge);
-  if (f.maxPrice) arr = arr.filter(p => FM.askPrice(S, p) <= f.maxPrice);
-  const key = f.sort || 'ovr';
-  arr.sort((a, b) => key === 'price' ? FM.askPrice(S, a) - FM.askPrice(S, b) : key === 'age' ? a.age - b.age : key === 'pot' ? b.pot - a.pot : b.ovr - a.ovr);
-  return arr.slice(0, f.limit || 40);
+  if (f.minPrice) arr = arr.filter(p => pr(p) >= f.minPrice);
+  if (f.maxPrice) arr = arr.filter(p => pr(p) <= f.maxPrice);
+  if (f.affordable) arr = arr.filter(p => pr(p) <= cash);
+  const key = f.sort || 'ovr', sgn = (f.dir || FM.sortDir(key)) === 'asc' ? 1 : -1;
+  const val = { ovr: p => p.ovr, pot: p => p.pot, age: p => p.age, value: p => p.value, price: pr }[key] || (p => p.ovr);
+  arr.sort((a, b) => sgn * (val(a) - val(b)) || b.ovr - a.ovr || a.id - b.id);
+  return arr;
 };
+FM.market = (S, f) => FM.marketAll(S, f).slice(0, (f && f.limit) || 40);
 
 FM.makeOffer = function (S, pid, amount) {
   const p = S.players[pid], user = S.teams[S.user];

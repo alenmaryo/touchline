@@ -1,7 +1,7 @@
 (function (G) {
 'use strict';
 const FM = G.FM, D = document;
-const UI = FM.UI = { screen: 'title', tab: 'home', lg: 'table', lgRound: null, mk: { tab: 'search', grp: '', free: false, q: '', sort: 'ovr', maxPrice: 0 }, sq: { grp: '', sort: 'ovr' }, sel: null, sheet: null, setup: { tid: 3, name: '' }, m: null, ttab: 'xi' };
+const UI = FM.UI = { screen: 'title', tab: 'home', lg: 'table', lgRound: null, mk: { tab: 'search', grp: '', pos: '', free: false, afford: false, q: '', sort: 'ovr', dir: '', price: 0, ovr: 0, age: 0, n: 40, open: false }, sq: { grp: '', sort: 'ovr' }, sel: null, sheet: null, setup: { tid: 3, name: '' }, m: null, ttab: 'xi' };
 const A = FM.actions = {};
 FM.sheets = {};
 const $ = (s, r) => (r || D).querySelector(s);
@@ -331,12 +331,21 @@ function marketHTML(S, T) {
   const tabs = [['search', 'Search'], ['bids', 'Bids' + (S.inbox.length ? ' (' + S.inbox.length + ')' : '')], ['sale', 'For sale']];
   let body = '';
   if (UI.mk.tab === 'search') {
-    const g = (v, l) => `<button class="chip ${UI.mk.grp === v ? 'on' : ''}" data-a="mkgrp" data-v="${v}">${l}</button>`;
-    body = `<input id="mkq" class="input" type="search" placeholder="Search by name" value="${esc(UI.mk.q)}" autocomplete="off">
-     <div class="chips">${g('', 'All')}${g('GK', 'GK')}${g('DEF', 'DEF')}${g('MID', 'MID')}${g('FWD', 'FWD')}<button class="chip ${UI.mk.free ? 'on' : ''}" data-a="mkfree">Free agents</button></div>
-     <div class="row"><div class="seg sp">${[['ovr', 'OVR'], ['pot', 'Potential'], ['price', 'Price'], ['age', 'Age']].map(([v, l]) => `<button class="${UI.mk.sort === v ? 'on' : ''}" data-a="mksort" data-v="${v}">${l}</button>`).join('')}</div></div>
-     <div class="row"><span class="micro">Max price</span><div class="seg sp">${[[0, 'Any'], [5, '€5M'], [15, '€15M'], [40, '€40M']].map(([v, l]) => `<button class="${UI.mk.maxPrice === v ? 'on' : ''}" data-a="mkprice" data-v="${v}">${l}</button>`).join('')}</div></div>
-     <div class="card flush plist" id="mklist">${marketList(S)}</div>`;
+    const k = UI.mk, chip = (on, a, v, l) => `<button class="chip ${on ? 'on' : ''}" data-a="${a}" data-v="${v}">${l}</button>`;
+    const POS = { DEF: ['CB', 'LB', 'RB'], MID: ['DM', 'CM', 'AM'], FWD: ['LW', 'RW', 'ST'] }[k.grp] || [];
+    const dir = k.dir || FM.sortDir(k.sort), active = [k.pos, k.free, k.afford, k.price, k.ovr, k.age].filter(Boolean).length;
+    body = `<input id="mkq" class="input" type="search" placeholder="Search by name" value="${esc(k.q)}" autocomplete="off">
+     <div class="chips">${chip(!k.grp, 'mkgrp', '', 'All')}${['GK', 'DEF', 'MID', 'FWD'].map(v => chip(k.grp === v, 'mkgrp', v, v)).join('')}</div>
+     ${POS.length ? `<div class="chips">${chip(!k.pos, 'mkpos', '', 'Any ' + k.grp)}${POS.map(v => chip(k.pos === v, 'mkpos', v, v)).join('')}</div>` : ''}
+     <div class="row"><span class="micro">Sort</span><div class="seg sp">${[['ovr', 'OVR'], ['pot', 'POT'], ['price', 'Price'], ['age', 'Age']].map(([v, l]) => `<button class="${k.sort === v ? 'on' : ''}" data-a="mksort" data-v="${v}">${l}${k.sort === v ? (dir === 'asc' ? ' ↑' : ' ↓') : ''}</button>`).join('')}</div></div>
+     <div class="mute" style="font-size:12px;margin-top:-4px">Tap the active sort again to reverse it.</div>
+     <button class="btn sm block" data-a="mkopen" style="margin-top:6px">${k.open ? 'Hide filters' : 'More filters'}${active ? ' · ' + active + ' on' : ''}</button>
+     ${k.open ? `<div class="card" style="margin-top:6px">
+       <div class="micro">Price</div><div class="chips">${[[0, 'Any'], ['0-2', '< €2M'], ['2-10', '€2–10M'], ['10-30', '€10–30M'], ['30-0', '€30M+']].map(([v, l]) => chip(k.price === v, 'mkprice', v, l)).join('')}</div>
+       <div class="micro" style="margin-top:8px">Overall</div><div class="chips">${[0, 60, 70, 75, 80, 85].map(v => chip(k.ovr === v, 'mkovr', v, v ? v + '+' : 'Any')).join('')}</div>
+       <div class="micro" style="margin-top:8px">Age</div><div class="chips">${[[0, 'Any'], ['0-21', '≤ 21'], ['0-25', '≤ 25'], ['26-30', '26–30'], ['31-0', '31+']].map(([v, l]) => chip(k.age === v, 'mkage', v, l)).join('')}</div>
+       <div class="chips" style="margin-top:8px">${chip(k.free, 'mkfree', 1, 'Free agents')}${chip(k.afford, 'mkafford', 1, 'I can afford')}${active ? '<button class="chip" data-a="mkreset">Clear filters</button>' : ''}</div></div>` : ''}
+     <div id="mklist">${marketList(S)}</div>`;
   } else if (UI.mk.tab === 'bids') {
     const tbl = FM.table(S);
     const inbox = S.inbox.filter(b => S.players[b.pid] && S.teams[b.from]);
@@ -363,17 +372,30 @@ function marketHTML(S, T) {
   return `<div class="sec"><h2>Transfers</h2><span class="micro">Budget <b class="acc num">${fmtM(T.cash)}</b> · Squad ${T.squad.length}/28</span></div>
    <div class="seg">${tabs.map(([k, l]) => `<button class="${UI.mk.tab === k ? 'on' : ''}" data-a="mktab" data-v="${k}">${l}</button>`).join('')}</div>${body}`;
 }
-function marketList(S) {
-  const f = { grp: UI.mk.grp, q: UI.mk.q, free: UI.mk.free, sort: UI.mk.sort, maxPrice: UI.mk.maxPrice, limit: 40 };
-  const arr = FM.market(S, f);
-  if (!arr.length) return '<div class="mute" style="padding:14px">No players match.</div>';
-  return arr.map(p => `<button class="pl" data-a="player" data-id="${p.id}"><span class="n">${ovr(p.ovr)}</span><div><div class="nm">${esc(p.name)}</div><div class="sl">${posChip(p.pos)}<span>${p.age}y</span><span>POT ${p.pot}</span><span>${p.tid >= 0 ? esc(S.teams[p.tid].short) : 'FREE'}</span></div></div><div class="rt"><b class="num">${fmtM(FM.askPrice(S, p))}</b></div></button>`).join('');
+function mkFilter() {
+  const k = UI.mk, rng = v => v ? String(v).split('-').map(Number) : [0, 0];
+  const [p0, p1] = rng(k.price), [a0, a1] = rng(k.age);
+  return { grp: k.grp, pos: k.pos, q: k.q, free: k.free, affordable: k.afford, sort: k.sort, dir: k.dir || undefined, minPrice: p0, maxPrice: p1, minOvr: k.ovr, minAge: a0, maxAge: a1 };
 }
+function marketList(S) {
+  const all = FM.marketAll(S, mkFilter()), arr = all.slice(0, UI.mk.n);
+  if (!arr.length) return '<div class="card mute">No players match.</div>';
+  return `<div class="micro" style="margin:8px 2px">Showing ${arr.length} of ${all.length} players</div><div class="card flush plist">` + arr.map(p => `<button class="pl" data-a="player" data-id="${p.id}"><span class="n">${ovr(p.ovr)}</span><div><div class="nm">${esc(p.name)}</div><div class="sl">${posChip(p.pos)}<span>${p.age}y</span><span>POT ${p.pot}</span><span>${p.tid >= 0 ? esc(S.teams[p.tid].short) : 'FREE'}</span></div></div><div class="rt"><b class="num">${fmtM(FM.askPrice(S, p))}</b></div></button>`).join('') + '</div>'
+    + (all.length > arr.length ? `<button class="btn block" data-a="mkmore" style="margin-top:8px">Show ${Math.min(40, all.length - arr.length)} more</button>` : '');
+}
+const mkSet = patch => { Object.assign(UI.mk, patch, { n: 40 }); render(true); };
 A.mktab = d => { UI.mk.tab = d.v; render(true); };
-A.mkgrp = d => { UI.mk.grp = d.v; render(true); };
-A.mkfree = () => { UI.mk.free = !UI.mk.free; render(true); };
-A.mksort = d => { UI.mk.sort = d.v; render(true); };
-A.mkprice = d => { UI.mk.maxPrice = +d.v; render(true); };
+A.mkgrp = d => mkSet({ grp: d.v, pos: '' });
+A.mkpos = d => mkSet({ pos: d.v });
+A.mkfree = () => mkSet({ free: !UI.mk.free });
+A.mkafford = () => mkSet({ afford: !UI.mk.afford });
+A.mksort = d => { const k = UI.mk; if (k.sort === d.v) mkSet({ dir: (k.dir || FM.sortDir(k.sort)) === 'asc' ? 'desc' : 'asc' }); else mkSet({ sort: d.v, dir: '' }); };
+A.mkprice = d => mkSet({ price: d.v === '0' ? 0 : d.v });
+A.mkovr = d => mkSet({ ovr: +d.v });
+A.mkage = d => mkSet({ age: d.v === '0' ? 0 : d.v });
+A.mkopen = () => { UI.mk.open = !UI.mk.open; render(true); };
+A.mkreset = () => mkSet({ pos: '', free: false, afford: false, price: 0, ovr: 0, age: 0 });
+A.mkmore = () => { UI.mk.n += 40; const el = $('#mklist'); if (el) el.innerHTML = marketList(FM.S); };
 A.bid = d => { const r = FM.answerBid(FM.S, +d.id, d.v === '1'); toast(r.msg); render(true); };
 A.offer = d => openSheet({ type: 'offer', id: +d.id, msg: '' });
 FM.sheets.offer = function (s) {
@@ -471,7 +493,7 @@ D.addEventListener('change', e => {
   }).catch(() => toast('Could not read the file'));
 });
 D.addEventListener('input', e => {
-  if (e.target.id === 'mkq') { UI.mk.q = e.target.value; const el = $('#mklist'); if (el) el.innerHTML = marketList(FM.S); }
+  if (e.target.id === 'mkq') { UI.mk.q = e.target.value; UI.mk.n = 40; const el = $('#mklist'); if (el) el.innerHTML = marketList(FM.S); }
   if (e.target.id === 'mname') UI.setup.name = e.target.value;
 });
 })(typeof globalThis !== 'undefined' ? globalThis : window);
