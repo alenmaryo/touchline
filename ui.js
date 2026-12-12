@@ -9,7 +9,8 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&am
 const fmtM = FM.fmtM;
 FM.esc = esc;
 
-const ovrCls = o => o >= 76 ? 'e' : o >= 66 ? 'g' : o >= 56 ? 'o' : '';
+// real-player careers have ratings about 10 points higher, so the colour bands move up with them
+const ovrCls = o => { const k = FM.S && FM.S.realPlayers ? 10 : 0; return o >= 76 + k ? 'e' : o >= 66 + k ? 'g' : o >= 56 + k ? 'o' : ''; };
 const ovr = o => `<span class="ovr ${ovrCls(o)}">${o}</span>`;
 const posChip = p => `<span class="pos ${p}">${p}</span>`;
 const kit = c => `<i class="kit" style="background:${c}"></i>`;
