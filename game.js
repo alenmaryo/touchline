@@ -83,8 +83,8 @@ FM.makeWorld = function (userTid, manager, opts) {
   // free agents
   for (let i = 0; i < 34; i++) {
     const pos = pick(POS_ORDER);
-    const j = pool ? pool.leftover.findIndex(x => x.pos === pos) : -1, real = j >= 0 ? pool.leftover.splice(j, 1)[0] : null;
-    const p = real ? makePlayer(S, pos, rint(42, 63), real.age, 0, real.name) : makePlayer(S, pos, rint(42, 63)); S.players[p.id] = p;
+    const j = pool ? pool.leftover.findIndex(x => x.pos === pos && x.ovr <= 68) : -1, real = j >= 0 ? pool.leftover.splice(j, 1)[0] : null;
+    const p = real ? makePlayer(S, pos, real.ovr, real.age, 0, real.name) : makePlayer(S, pos, rint(42, 63)); S.players[p.id] = p;
   }
   for (let i = 0; i < 6; i++) {
     const pos = pick(['CM', 'AM', 'LW', 'RW', 'ST', 'CB', 'LB', 'RB', 'DM']);

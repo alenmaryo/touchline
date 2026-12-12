@@ -46,26 +46,23 @@ FM.poolLoad = function () {
 FM.poolClear = function () { FM.pool = null; try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ } };
 
 // Decides which real player fills which squad slot of which fictional club.
-// Better players go to stronger clubs; their rating is blended with the club's target so league balance is kept.
+// Each player keeps the rating from the file; clubs are balanced by a snake-order deal.
 FM.poolDraft = function (teams, plan) {
   const { randn, rint, pick } = FM;
   const byPos = {}; for (const p of FM.pool.players) (byPos[p.pos] = byPos[p.pos] || []).push({ ...p, s: p.ovr + randn() * 0.8 });
   const slots = {}, leftover = [];
   for (const [pos, n] of plan) {
+    // Real ratings are kept exactly. Balance comes from dealing players out in a snake order
+    // (best player to club A, next to B ... then back the other way), so no club ends up far ahead.
+    const order = teams.map((t, i) => ({ i, t: t.q + randn() * 0.5 })).sort((x, y) => y.t - x.t).map(x => x.i);
+    const list = (byPos[pos] || []).sort((x, y) => y.s - x.s);
     const want = [];
-    teams.forEach((t, i) => { for (let k = 0; k < n; k++) want.push({ i, k, target: (k === 0 ? t.q + 2.5 : t.q - 5) + randn() * 0.5 }); });
-    want.sort((a, b) => b.target - a.target);
-    const list = (byPos[pos] || []).sort((a, b) => b.s - a.s);
+    for (let k = 0; k < n; k++) for (const i of (k % 2 ? order.slice().reverse() : order)) want.push({ i, k });
     const m = Math.min(want.length, list.length), chosen = list.slice(0, m);
     leftover.push(...list.slice(m));
-    if (!m) continue;
-    const mean = a => a.reduce((x, y) => x + y, 0) / a.length, sd = (a, mu) => Math.sqrt(mean(a.map(x => (x - mu) ** 2))) || 1;
-    const rs = chosen.map(c => c.ovr), ts = want.slice(0, m).map(w => w.target), mr = mean(rs), mt = mean(ts);
-    const scale = Math.min(1.5, sd(ts, mt) / sd(rs, mr));
     for (let j = 0; j < m; j++) {
       const c = chosen[j], w = want[j];
-      const q = 0.55 * w.target + 0.45 * (mt + (c.ovr - mr) * scale);
-      slots[w.i + ':' + pos + ':' + w.k] = { name: c.name, age: c.age, q: Math.max(38, Math.min(92, Math.round(q))), pot: c.pot - c.ovr };
+      slots[w.i + ':' + pos + ':' + w.k] = { name: c.name, age: c.age, q: Math.max(38, Math.min(92, c.ovr)), pot: c.pot - c.ovr };
     }
   }
   leftover.sort(() => Math.random() - 0.5);
