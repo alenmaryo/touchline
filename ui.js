@@ -223,7 +223,7 @@ FM.sheets.player = function (s) {
    ${keys.map(([k, l]) => `<div class="att"><span class="micro">${l}</span>${bar(p[k], p[k] >= 75 ? '' : p[k] >= 55 ? 'blue' : 'warn')}<b class="num">${p[k]}</b></div>`).join('')}
    <div class="grid2" style="margin:12px 0"><div class="card"><div class="micro">Condition</div><div class="row" style="margin-top:6px">${bar(p.fit, fitCls(p.fit))}<b class="num">${p.fit}%</b></div><div class="mute" style="font-size:12px;margin-top:6px">Form ${p.form.toFixed(1)} ${p.inj > 0 ? '· Injured ' + p.inj : ''}${p.susp > 0 ? '· Banned ' + p.susp : ''}</div></div>
    <div class="card"><div class="micro">This season</div><div class="num" style="font-size:15px;margin-top:6px"><b>${st.apps}</b> apps · <b>${st.goals}</b> goals · <b>${st.assists}</b> ast</div><div class="mute" style="font-size:12px;margin-top:6px">Avg rating ${st.apps ? (st.rsum / st.apps).toFixed(2) : '-'}</div></div></div>
-   ${mine ? `<div class="row"><button class="btn sp" data-a="listp" data-id="${p.id}">${p.listed ? 'Remove from sale list' : 'List for sale'}</button><button class="btn bad" data-a="quicksell" data-id="${p.id}">Sell now ${fmtM(Math.round(p.value * 0.8 * 20) / 20)}</button></div>`
+   ${mine ? `<div class="row"><button class="btn sp" data-a="listp" data-id="${p.id}">${p.listed ? 'Remove from sale list' : 'List for sale'}</button><button class="btn bad" data-a="quicksell" data-id="${p.id}">Sell now ${fmtM(Math.round(Math.min(p.value * FM.formMul(p) * 0.8, p.paid != null ? p.paid : Infinity) * 20) / 20)}</button></div>`
      : `<button class="btn pri block" data-a="offer" data-id="${p.id}">Make an offer · asking ${fmtM(FM.askPrice(S, p))}</button>`}`;
 };
 A.listp = d => { FM.toggleList(FM.S, +d.id); renderSheet(); render(true); renderSheet(); };
@@ -365,7 +365,7 @@ FM.sheets.offer = function (s) {
   const S = FM.S, p = S.players[s.id], ask = FM.askPrice(S, p), T = S.teams[S.user];
   return `<div class="hd"><h2>Make an offer</h2><button class="x" data-a="closeSheet" aria-label="Close">×</button></div>
    <div class="row" style="margin-bottom:10px">${posChip(p.pos)}<b class="sp">${esc(p.name)}</b>${ovr(p.ovr)}</div>
-   <div class="mute" style="font-size:14px;margin-bottom:10px">${p.tid >= 0 ? esc(S.teams[p.tid].name) : 'Free agent'} · asking <b class="acc">${fmtM(ask)}</b> · your budget ${fmtM(T.cash)} · wage ${fmtM(p.wage)}/match</div>
+   <div class="mute" style="font-size:14px;margin-bottom:10px">${p.tid >= 0 ? esc(S.teams[p.tid].name) : 'Free agent'} · asking <b class="acc">${fmtM(ask)}</b>${(() => { const m = FM.formMul(p); return m >= 1.04 ? ' <span class="acc">(+' + Math.round((m - 1) * 100) + '% good form)</span>' : m <= 0.96 ? ' <span style="color:var(--warn,#e8a33a)">(' + Math.round((m - 1) * 100) + '% poor form)</span>' : ''; })()} · your budget ${fmtM(T.cash)} · wage ${fmtM(p.wage)}/match</div>
    <div class="row" style="margin-bottom:10px"><input id="offamt" class="input" type="number" inputmode="decimal" step="0.05" min="0" value="${ask}" aria-label="Offer in millions of euros"><span class="mute">€M</span></div>
    <div class="chips" style="margin-bottom:12px">${[[0.9, '90%'], [1, 'Asking'], [1.1, '110%']].map(([m, l]) => `<button class="chip" data-a="offpreset" data-v="${Math.round(ask * m * 20) / 20}">${l} · ${fmtM(Math.round(ask * m * 20) / 20)}</button>`).join('')}</div>
    <div id="offmsg" class="mute" style="min-height:22px;margin-bottom:8px;font-size:14px">${esc(s.msg || '')}</div>

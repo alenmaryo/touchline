@@ -522,9 +522,11 @@ function isStar(S, p) {
   const top = T.squad.map(id => S.players[id]).sort((a, b) => b.ovr - a.ovr).slice(0, 3);
   return top.includes(p);
 }
+// Recent form moves prices: a player in great form (avg rating ~8) costs up to 25% more, one in poor form (~5) up to 15% less.
+FM.formMul = p => clamp(1 + ((p.form == null ? 6.5 : p.form) - 6.5) * 0.1, 0.85, 1.25);
 FM.askPrice = function (S, p) {
-  if (p.tid < 0) return Math.max(0.05, Math.round(p.value * 0.2 * 100) / 100);
-  return Math.round(p.value * p.askMult * (isStar(S, p) ? 1.4 : 1) * 20) / 20;
+  if (p.tid < 0) return Math.max(0.05, Math.round(p.value * 0.2 * FM.formMul(p) * 100) / 100);
+  return Math.round(p.value * FM.formMul(p) * p.askMult * (isStar(S, p) ? 1.4 : 1) * 20) / 20;
 };
 
 FM.market = function (S, f) {
@@ -589,7 +591,7 @@ FM.quickSell = function (S, pid) {
   const p = S.players[pid], err = FM.canSell(S, p);
   if (err) return { ok: false, msg: err };
   // a quick sale never pays more than was paid for the player this season (no buy-and-flip loop)
-  const amt = Math.round(Math.min(p.value * 0.8, p.paid != null ? p.paid : Infinity) * 20) / 20;
+  const amt = Math.round(Math.min(p.value * FM.formMul(p) * 0.8, p.paid != null ? p.paid : Infinity) * 20) / 20;
   sellTo(S, p, -1, amt); FM.save();
   return { ok: true, msg: `${p.name} sold for ${FM.fmtM(amt)}.` };
 };
@@ -604,7 +606,7 @@ function genBids(S) {
     const buyers = S.teams.filter(t => t.id !== S.user && t.rep * 1.3 + 4 >= p.value * 0.5);
     if (!buyers.length) return;
     const t = pick(buyers);
-    S.inbox.push({ id: S.nextBid++, pid: p.id, from: t.id, amount: Math.round(p.value * mult * 20) / 20, exp: S.round + 3 });
+    S.inbox.push({ id: S.nextBid++, pid: p.id, from: t.id, amount: Math.round(p.value * FM.formMul(p) * mult * 20) / 20, exp: S.round + 3 });
   };
   for (const p of listed) if (Math.random() < 0.4) tryBid(p, rnd(0.85, 1.15));
   for (const p of stars) if (!p.listed && Math.random() < 0.04) tryBid(p, rnd(1.25, 1.6));
