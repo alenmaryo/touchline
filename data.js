@@ -84,14 +84,17 @@ FM.calcOvr = (p, pos) => {
   for (const k in w) s += p[k] * w[k];
   return Math.round(s);
 };
-FM.calcValue = p => {
-  let v = 0.4 * Math.exp((p.ovr - (FM.econShift || 0) - 50) / 8); // econShift: real-player careers (ratings ~17 higher) use the same prices as fictional ones
+const valueAt = (p, shift) => {
+  let v = 0.4 * Math.exp((p.ovr - shift - 50) / 8);
   const a = p.age;
   v *= a <= 21 ? 1.4 : a <= 26 ? 1.15 : a <= 29 ? 1 : a <= 31 ? 0.7 : 0.4;
   if (a <= 23 && p.pot > p.ovr) v *= 1 + (p.pot - p.ovr) * 0.02;
   return Math.max(0.05, Math.round(v * 20) / 20);
 };
-FM.calcWage = p => Math.max(0.02, Math.round(p.value * 0.02 * 100) / 100);
+// Real-player careers (ratings ~17 higher): transfer prices drop by 6 points only, wages by the full 17,
+// so stars stay expensive but a squad of them is still payable.
+FM.calcValue = p => valueAt(p, FM.econShift ? 6 : 0);
+FM.calcWage = p => Math.max(0.02, Math.round(valueAt(p, FM.econShift || 0) * 0.02 * 100) / 100);
 
 FM.fmtM = v => {
   if (v == null) return '-';
