@@ -425,7 +425,9 @@ FM.finishMatchday = function (S, prep, res) {
     if (p.inj > 0 && res.players.some(l => l.id === id && l.injured)) addNews(S, `${p.name} is injured and will miss ${p.inj} match${p.inj > 1 ? 'es' : ''}.`, 'bad');
     if (p.susp > 0 && res.players.some(l => l.id === id && l.red)) addNews(S, `${p.name} is suspended for ${p.susp} match${p.susp > 1 ? 'es' : ''}.`, 'bad');
   }
-  // 9. bids
+  // 9. computer clubs earn a little every matchday so their transfer budgets are not frozen
+  for (const t of S.teams) if (t.id !== S.user) { const inc = FM.income(S, t); t.cash = Math.round((t.cash + 0.5 * (inc.sponsor + inc.gate / 2)) * 100) / 100; }
+  // 10. bids
   genBids(S);
   S.round++;
   if (S.round >= ROUNDS) endSeasonSummary(S);
@@ -503,6 +505,7 @@ FM.startNextSeason = function (S) {
   for (const k of Object.keys(S.reports)) if (!k.startsWith((S.season + 1) + ':')) delete S.reports[k];
   S.season++; S.round = 0; S.phase = 'season'; S.fixtures = makeFixtures(S.teams.length); S.lastRound = []; S.seasonSummary = null;
   const user = S.teams[S.user];
+  for (const t of S.teams) if (t.id !== S.user) t.cash = Math.round((t.cash + 3 + t.rep * 0.5) * 100) / 100;
   const tv = Math.round((3 + user.rep * 0.5) * 10) / 10; user.cash = Math.round((user.cash + tv) * 100) / 100; ledger(S, 'TV revenue', tv);
   for (const T of S.teams) { if (T.id !== S.user) { FM.setFormation(S, T, T.formation); T.lineup = FM.autoPick(S, T, T.formation).ids; } }
   FM.fixLineup(S, user);
@@ -598,7 +601,7 @@ function sellTo(S, p, tid, amount) {
   removeFromTeam(S, user, p);
   user.cash = Math.round((user.cash + amount) * 100) / 100;
   ledger(S, 'Sale: ' + p.name, amount);
-  if (buyer) { addToTeam(S, buyer, p); buyer.lineup = FM.autoPick(S, buyer, buyer.formation).ids; if (buyer.squad.length > 26) { const w = buyer.squad.map(id => S.players[id]).sort((a, b) => a.ovr - b.ovr)[0]; removeFromTeam(S, buyer, w); w.tid = -1; } }
+  if (buyer) { buyer.cash = Math.round((buyer.cash - amount) * 100) / 100; addToTeam(S, buyer, p); buyer.lineup = FM.autoPick(S, buyer, buyer.formation).ids; if (buyer.squad.length > 26) { const w = buyer.squad.map(id => S.players[id]).sort((a, b) => a.ovr - b.ovr)[0]; removeFromTeam(S, buyer, w); w.tid = -1; } }
   else p.tid = -1;
   FM.fixLineup(S, user);
   addNews(S, `Sold ${p.name} for ${FM.fmtM(amount)}.`, 'info');
@@ -622,10 +625,12 @@ function genBids(S) {
   const stars = user.squad.map(id => S.players[id]).sort((a, b) => b.ovr - a.ovr).slice(0, 4);
   const tryBid = (p, mult) => {
     if (S.inbox.some(b => b.pid === p.id)) return;
-    const buyers = S.teams.filter(t => t.id !== S.user && t.rep * 1.3 + 4 >= p.value * 0.5);
+    const amount = Math.round(p.value * FM.formMul(p) * mult * 20) / 20;
+    // the buyer must want him (reputation) and be able to pay (cash)
+    const buyers = S.teams.filter(t => t.id !== S.user && t.rep * 1.3 + 4 >= p.value * 0.5 && t.cash >= amount);
     if (!buyers.length) return;
     const t = pick(buyers);
-    S.inbox.push({ id: S.nextBid++, pid: p.id, from: t.id, amount: Math.round(p.value * FM.formMul(p) * mult * 20) / 20, exp: S.round + 3 });
+    S.inbox.push({ id: S.nextBid++, pid: p.id, from: t.id, amount, exp: S.round + 3 });
   };
   for (const p of listed) if (Math.random() < 0.4) tryBid(p, rnd(0.85, 1.15));
   for (const p of stars) if (!p.listed && Math.random() < 0.04) tryBid(p, rnd(1.25, 1.6));
@@ -638,6 +643,7 @@ FM.answerBid = function (S, bidId, accept) {
   if (!accept) { FM.save(); return { ok: true, msg: 'Bid rejected.' }; }
   const p = S.players[b.pid]; const err = FM.canSell(S, p);
   if (err) return { ok: false, msg: err };
+  if (S.teams[b.from].cash + 1e-9 < b.amount) return { ok: false, msg: S.teams[b.from].name + ' can no longer afford this bid.' };
   sellTo(S, p, b.from, b.amount); FM.save();
   return { ok: true, msg: `${p.name} sold to ${S.teams[b.from].name} for ${FM.fmtM(b.amount)}.` };
 };
