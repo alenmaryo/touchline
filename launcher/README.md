@@ -16,8 +16,10 @@ npm install --omit=dev --prefix app
 npm start                # run the launcher
 npm test                 # headless smoke test (Linux, needs xvfb)
 npm run build            # dist/Dugout-win32-x64 (portable Windows build, works from Linux/macOS/Windows)
+npm run setup            # dist/Touchline-Setup.exe (needs NSIS: apt install nsis / choco install nsis)
+npm run dist             # both
 ```
-Tag a release (`git tag v1.0.1 && git push --tags`) and the GitHub Actions workflow builds `Dugout-win64-portable.zip` for free.
+The installer puts `Dugout` and `Touchline` shortcuts on the desktop; `Dugout.exe --play touchline` starts a game directly. The GitHub Actions workflow in the repo root builds and publishes the installer for free.
 
 ## Adding a game
 Put a folder under `app/games/<id>/` containing the game and a `manifest.json`:

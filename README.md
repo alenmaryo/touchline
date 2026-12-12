@@ -6,9 +6,9 @@ Pick a club from 12 fictional teams, set your formation and lineup, and watch yo
 
 ## Download (Windows)
 
-Get `Touchline-Windows-x64.zip` from the [latest release](../../releases/latest), extract it and run `Dugout.exe`, then press Play on Touchline. The build is unsigned, so SmartScreen may warn: choose *More info*, then *Run anyway*.
+Get `Touchline-Setup.exe` from the [latest release](../../releases/latest) and double-click it. It installs the Dugout launcher and the game automatically (per-user, no admin rights) and puts two shortcuts on the desktop: **Dugout** (the launcher) and **Touchline** (starts the game directly). Uninstall from Settings > Apps. The installer is unsigned, so SmartScreen may warn: choose *More info*, then *Run anyway*.
 
-To publish a new build: open the **Actions** tab, pick **Build Windows download** and press **Run workflow** (or push a tag like `v1.2.0`). The launcher source is in [`launcher/`](launcher).
+To publish a new build: open the **Actions** tab, pick **Build Windows installer** and press **Run workflow** (or push a tag like `v1.2.0`). The launcher and installer source are in [`launcher/`](launcher).
 
 ## Play in the browser
 

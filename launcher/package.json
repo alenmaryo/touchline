@@ -5,15 +5,16 @@
   "description": "Build tooling for the Dugout game launcher (app/ is the actual Electron app)",
   "scripts": {
     "start": "electron app",
-    "build": "node scripts/sync-game.js && node build.js",
-    "sync": "node scripts/sync-game.js",
-    "test": "node scripts/sync-game.js && node scripts/smoke.js"
+    "build": "node build.js",
+    "test": "node scripts/smoke.js",
+    "setup": "node scripts/make-installer.js",
+    "dist": "npm run build && npm run setup"
   },
   "devDependencies": {
-    "electron": "^45.7.0",
     "@electron/packager": "^20.3.1",
-    "resedit": "^3.1.1",
+    "adm-zip": "^0.6.1",
+    "electron": "^45.7.0",
     "png-to-ico": "^3.0.2",
-    "adm-zip": "^0.6.1"
+    "resedit": "^3.1.1"
   }
 }

@@ -1,4 +1,4 @@
-name: Build Windows download
+name: Build Windows installer
 on:
   push:
     tags: ['v*']
@@ -21,15 +21,15 @@ jobs:
       - run: npm ci
       - run: npm ci --omit=dev
         working-directory: launcher/app
+      - run: choco install nsis -y --no-progress
+        shell: pwsh
       - run: node scripts/sync-game.js
       - run: node build.js
-      - name: Zip
-        shell: pwsh
-        run: Compress-Archive -Path dist/Dugout-win32-x64 -DestinationPath Touchline-Windows-x64.zip
+      - run: node scripts/make-installer.js
       - uses: actions/upload-artifact@v4
         with:
-          name: Touchline-Windows-x64
-          path: launcher/Touchline-Windows-x64.zip
+          name: Touchline-Setup
+          path: launcher/dist/Touchline-Setup.exe
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('build-{0}', github.run_number) }}
@@ -37,8 +37,8 @@ jobs:
           target_commitish: ${{ github.sha }}
           make_latest: true
           body: |
-            Portable Windows build of Touchline (inside the Dugout launcher).
-            1. Download `Touchline-Windows-x64.zip` and extract it.
-            2. Run `Dugout.exe`, then press PLAY on Touchline.
-            The build is unsigned, so SmartScreen may warn: choose "More info" then "Run anyway".
-          files: launcher/Touchline-Windows-x64.zip
+            Download **Touchline-Setup.exe** and double-click it.
+            It installs the Dugout launcher and the game automatically (no admin rights needed) and puts two shortcuts on your desktop: **Dugout** (launcher) and **Touchline** (starts the game directly).
+            The installer is unsigned, so SmartScreen may warn: choose "More info" then "Run anyway".
+            To remove it: Settings > Apps > Dugout (Touchline). Your saves are kept.
+          files: launcher/dist/Touchline-Setup.exe

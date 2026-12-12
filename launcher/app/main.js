@@ -11,6 +11,13 @@ const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const MAX_UPDATE_BYTES = 60 * 1024 * 1024;
 
 if (!app.requestSingleInstanceLock()) { app.quit(); }
+// "Dugout.exe --play <id>" (used by the game's desktop shortcut) starts the game directly, without the launcher window.
+function playArg(argv) {
+  const i = argv.findIndex(a => a === '--play' || a.startsWith('--play='));
+  if (i < 0) return null;
+  const id = argv[i].includes('=') ? argv[i].split('=')[1] : argv[i + 1];
+  return typeof id === 'string' && ID_RE.test(id) ? id : null;
+}
 app.setAppUserModelId('dev.alenmaryo.dugout');
 
 let userData, LIB_FILE, UPD_DIR;
@@ -124,6 +131,7 @@ function play(id) {
     const s = stat(id); s.playtime += secs; s.sessions += 1; s.lastPlayed = Date.now(); saveLib();
     send('game:state', { id, running: false, game: publicGame(discover().get(id) || g) });
     if (lib.settings.minimizeOnPlay && mainWin && !mainWin.isDestroyed()) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.focus(); }
+    if (!mainWin) app.quit();
   });
   send('game:state', { id, running: true });
   if (lib.settings.minimizeOnPlay && mainWin && !mainWin.isDestroyed()) mainWin.minimize();
@@ -228,7 +236,12 @@ function handlers() {
   });
 }
 
-app.on('second-instance', () => { if (mainWin) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.focus(); } });
+app.on('second-instance', (_e, argv) => {
+  const id = playArg(argv);
+  if (id && play(id).ok) return;
+  if (!mainWin) createMain();
+  if (mainWin.isMinimized()) mainWin.restore(); mainWin.focus();
+});
 app.whenReady().then(() => {
   userData = app.getPath('userData');
   LIB_FILE = path.join(userData, 'library.json');
@@ -236,6 +249,11 @@ app.whenReady().then(() => {
   fs.mkdirSync(UPD_DIR, { recursive: true });
   loadLib(); handlers();
   Menu.setApplicationMenu(null);
+  const direct = playArg(process.argv);
+  if (direct && play(direct).ok) {
+    if (process.env.DUGOUT_TEST_DIRECT) setTimeout(() => { const r = running.get(direct); if (r) r.win.close(); }, 3000);
+    return; // game only; the launcher opens on demand (second instance) or via its own shortcut
+  }
   createMain();
   if (process.env.DUGOUT_TEST) runSelfTest();
 });
