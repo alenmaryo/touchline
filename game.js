@@ -647,8 +647,16 @@ function sellTo(S, p, tid, amount) {
   removeFromTeam(S, user, p);
   user.cash = Math.round((user.cash + amount) * 100) / 100;
   ledger(S, 'Sale: ' + p.name, amount);
-  if (buyer) { buyer.cash = Math.round((buyer.cash - amount) * 100) / 100; addToTeam(S, buyer, p); buyer.lineup = FM.autoPick(S, buyer, buyer.formation).ids; if (buyer.squad.length > 26) { const w = buyer.squad.map(id => S.players[id]).sort((a, b) => a.ovr - b.ovr)[0]; removeFromTeam(S, buyer, w); w.tid = -1; } }
-  else p.tid = -1;
+  if (buyer) {
+    buyer.cash = Math.round((buyer.cash - amount) * 100) / 100; addToTeam(S, buyer, p);
+    // an oversized squad releases its weakest player, but never the man just bought and never its last two keepers
+    while (buyer.squad.length > 26) {
+      const gks = buyer.squad.filter(id => S.players[id].pos === 'GK').length;
+      const w = buyer.squad.map(id => S.players[id]).filter(x => x !== p && !(x.pos === 'GK' && gks <= 2)).sort((x, y) => x.ovr - y.ovr)[0];
+      if (!w) break; removeFromTeam(S, buyer, w); w.tid = -1;
+    }
+    buyer.lineup = FM.autoPick(S, buyer, buyer.formation).ids;
+  } else p.tid = -1;
   FM.fixLineup(S, user);
   addNews(S, `Sold ${p.name} for ${FM.fmtM(amount)}.`, 'info');
 }
@@ -687,7 +695,9 @@ FM.answerBid = function (S, bidId, accept) {
   const b = S.inbox.find(x => x.id === bidId); if (!b) return { ok: false, msg: 'That bid has expired.' };
   S.inbox = S.inbox.filter(x => x !== b);
   if (!accept) { FM.save(); return { ok: true, msg: 'Bid rejected.' }; }
-  const p = S.players[b.pid]; const err = FM.canSell(S, p);
+  const p = S.players[b.pid];
+  if (!p || p.tid !== S.user || !S.teams[S.user].squad.includes(p.id)) { FM.save(); return { ok: false, msg: 'That player is no longer in your squad.' }; }
+  const err = FM.canSell(S, p);
   if (err) return { ok: false, msg: err };
   if (S.teams[b.from].cash + 1e-9 < b.amount) return { ok: false, msg: S.teams[b.from].name + ' can no longer afford this bid.' };
   sellTo(S, p, b.from, b.amount); FM.save();
@@ -705,8 +715,21 @@ FM.save = function () {
   }
 };
 FM.hasSave = function () { try { return !!localStorage.getItem(KEY); } catch (e) { return false; } };
+// Repairs saves where squad lists and player.tid disagree (a player's own tid is the truth). Returns how many fixes were made.
+FM.repairSave = function (S) {
+  let n = 0;
+  for (const T of S.teams) {
+    const keep = [], seen = new Set();
+    for (const id of T.squad) { const p = S.players[id]; if (p && p.tid === T.id && !seen.has(id)) { keep.push(id); seen.add(id); } else n++; }
+    T.squad = keep;
+    T.lineup = T.lineup.map(id => id != null && seen.has(id) ? id : (id != null && (n++, null)));
+  }
+  for (const p of Object.values(S.players)) if (p.tid >= 0) { const T = S.teams[p.tid]; if (T && !T.squad.includes(p.id)) { T.squad.push(p.id); n++; } }
+  if (n) FM.fixLineup(S, S.teams[S.user]);
+  return n;
+};
 FM.load = function (json) {
-  try { const j = json || localStorage.getItem(KEY); if (!j) return false; const S = JSON.parse(j); if (!S || S.v !== 1) return false; setEcon(S); FM.S = S; return true; } catch (e) { return false; }
+  try { const j = json || localStorage.getItem(KEY); if (!j) return false; const S = JSON.parse(j); if (!S || S.v !== 1) return false; setEcon(S); try { FM.repairSave(S); } catch (e) { /* keep going with the save as it is */ } FM.S = S; return true; } catch (e) { return false; }
 };
 FM.clearSave = function () { try { localStorage.removeItem(KEY); } catch (e) {} };
 })(typeof globalThis !== 'undefined' ? globalThis : window);
