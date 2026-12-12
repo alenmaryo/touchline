@@ -95,6 +95,7 @@ FM.makeWorld = function (userTid, manager, opts) {
   }
   S.teams.forEach(T => { T.lineup = FM.autoPick(S, T, T.formation).ids; });
   S.fixtures = makeFixtures(S.teams.length);
+  setExpectations(S);
   addNews(S, 'Welcome to ' + S.teams[userTid].name + '. The board expects ' + expectation(S, userTid).toLowerCase() + '.');
   return S;
 };
@@ -117,12 +118,18 @@ function makeFixtures(n) {
   return rounds.concat(second);
 }
 
+// Squad strength: average of the 14 best players. Used for the board's expectations and match-by-match judgement.
+FM.teamStr = (S, T) => { const a = T.squad.map(id => S.players[id].ovr).sort((x, y) => y - x).slice(0, 14); return a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0; };
+const liveRank = (S, tid) => S.teams.map(t => ({ id: t.id, s: FM.teamStr(S, t) })).sort((a, b) => b.s - a.s).findIndex(x => x.id === tid) + 1;
+// expectations are set at the start of a season and then held, so buying players mid-season does not move the target
+function setExpectations(S) { S.expRank = {}; for (const t of S.teams) S.expRank[t.id] = liveRank(S, t.id); }
+FM.setExpectations = setExpectations;
 function expectation(S, tid) {
-  const rank = [...S.teams].sort((a, b) => b.q - a.q).findIndex(t => t.id === tid) + 1;
+  const rank = FM.expectedRank(S, tid);
   return rank <= 2 ? 'Title challenge' : rank <= 4 ? 'Top-four finish' : rank <= 8 ? 'Mid-table finish' : 'Avoid the bottom places';
 }
 FM.expectation = expectation;
-FM.expectedRank = (S, tid) => [...S.teams].sort((a, b) => b.q - a.q).findIndex(t => t.id === tid) + 1;
+FM.expectedRank = (S, tid) => (S.expRank && S.expRank[tid]) || liveRank(S, tid);
 
 function addNews(S, text, type) {
   S.news.unshift({ r: S.round, season: S.season, text, type: type || 'info' });
@@ -293,12 +300,13 @@ FM.applyUserResult = function (S, prep, res) {
   m.sc = res.goals.map(g => ({ pid: g.pid, aid: g.aid, min: g.clock, side: g.side }));
   m.rep = true;
   S.reports[S.season + ':' + prep.round] = { score: res.score, events: res.events.filter(e => e.type !== 'tackle' && e.type !== 'ko'), stats: res.stats, players: res.players, h: prep.hT.id, a: prep.aT.id };
+  const str = {}; for (const T of [prep.hT, prep.aT]) str[T.id] = FM.teamStr(S, T);
   for (const line of res.players) {
     const p = S.players[line.id]; if (!p) continue;
     // result against a stronger / weaker side counts for more / less
     const own = S.teams[p.tid], opp = S.teams[line.side === 0 ? prep.aT.id : prep.hT.id];
     const [mg, tg] = line.side === 0 ? [res.score[0], res.score[1]] : [res.score[1], res.score[0]];
-    const adj = FM.oppAdj(opp.q - own.q, mg, tg);
+    const adj = FM.oppAdj(str[opp.id] - str[own.id], mg, tg);
     line.rating = clamp(Math.round((line.rating + adj) * 10) / 10, 3, 10);
     applyPlayerLine(S, p, line);
   }
@@ -336,6 +344,7 @@ FM.quickSim = function (S, m) {
   let la = B * Math.exp((ra.att - rh.def) / K) * 0.92 * (1 + 0.08 * ma - 0.05 * mh);
   const hg = Math.min(8, poisson(lh)), ag = Math.min(8, poisson(la));
   m.done = true; m.hg = hg; m.ag = ag; m.sc = [];
+  const sh = FM.teamStr(S, hT), sa = FM.teamStr(S, aT);
   const SW = { ST: 6, LW: 4, RW: 4, AM: 3.5, CM: 1.6, DM: .6, LB: .5, RB: .5, CB: .7, GK: 0 };
   const AWt = { AM: 4, LW: 4, RW: 4, CM: 3, ST: 2, DM: 1.2, LB: 2, RB: 2, CB: .4, GK: 0.05 };
   for (const [T, n, side] of [[hT, hg, 0], [aT, ag, 1]]) {
@@ -353,7 +362,7 @@ FM.quickSim = function (S, m) {
       // computer-played matches also give a rating, so form (and prices) move for every club's players
       const mine = n, theirs = side === 0 ? ag : hg, res = mine > theirs ? 0.3 : mine < theirs ? -0.25 : 0;
       const gl = m.sc.filter(z => z.side === side && z.pid === p.id).length, as = m.sc.filter(z => z.side === side && z.aid === p.id).length;
-      const oq = side === 0 ? aT.q : hT.q, myq = side === 0 ? hT.q : aT.q;
+      const oq = side === 0 ? sa : sh, myq = side === 0 ? sh : sa;
       let rt = 6.0 + randn() * 0.45 + gl * 1.0 + as * 0.6 + res + FM.oppAdj(oq - myq, mine, theirs);
       if (x.role === 'GK') rt += theirs === 0 ? 0.6 : -0.25 * theirs;
       else if (x.role === 'CB' || x.role === 'LB' || x.role === 'RB') rt += theirs === 0 ? 0.5 : -0.12 * Math.min(theirs, 4);
@@ -419,7 +428,7 @@ FM.finishMatchday = function (S, prep, res) {
   // 7. board
   const my = prep.fixture.h === S.user ? [prep.fixture.hg, prep.fixture.ag] : [prep.fixture.ag, prep.fixture.hg];
   const opp = S.teams[prep.fixture.h === S.user ? prep.fixture.a : prep.fixture.h];
-  const expct = 1 / (1 + Math.exp(-((user.q - opp.q) + (home ? 2 : -2)) / 6));
+  const expct = 1 / (1 + Math.exp(-((FM.teamStr(S, user) - FM.teamStr(S, opp)) + (home ? 2 : -2)) / 6));
   const val = my[0] > my[1] ? 1 : my[0] === my[1] ? 0.5 : 0;
   S.board = clamp(S.board + (val - expct) * 4, 0, 100);
   // 8. injuries / suspensions news
@@ -428,8 +437,13 @@ FM.finishMatchday = function (S, prep, res) {
     if (p.inj > 0 && res.players.some(l => l.id === id && l.injured)) addNews(S, `${p.name} is injured and will miss ${p.inj} match${p.inj > 1 ? 'es' : ''}.`, 'bad');
     if (p.susp > 0 && res.players.some(l => l.id === id && l.red)) addNews(S, `${p.name} is suspended for ${p.susp} match${p.susp > 1 ? 'es' : ''}.`, 'bad');
   }
-  // 9. computer clubs earn a little every matchday so their transfer budgets are not frozen
-  for (const t of S.teams) if (t.id !== S.user) { const inc = FM.income(S, t); t.cash = Math.round((t.cash + 0.5 * (inc.sponsor + inc.gate / 2)) * 100) / 100; }
+  // 9. computer clubs run the same books as you: sponsors, home gate, wages
+  for (const m of ms) for (const tid of [m.h, m.a]) {
+    if (tid === S.user) continue; const t = S.teams[tid], inc = FM.income(S, t);
+    t.cash = Math.round((t.cash + inc.sponsor + (m.h === tid ? inc.gate : 0) - FM.wageBill(S, t)) * 100) / 100;
+  }
+  // 9b. winter transfer window at the halfway point
+  if (S.round === Math.floor(ROUNDS / 2) - 1) aiTransfers(S, 1);
   // 10. bids
   genBids(S);
   S.round++;
@@ -514,6 +528,7 @@ function endSeasonSummary(S) {
 }
 
 FM.startNextSeason = function (S) {
+  const prevTable = FM.table(S);
   const all = Object.values(S.players);
   for (const p of all) {
     p.age++; delete p.paid;
@@ -550,14 +565,18 @@ FM.startNextSeason = function (S) {
   for (let i = 0; i < 4; i++) { const p = makePlayer(S, pick(['CM', 'AM', 'LW', 'RW', 'ST', 'CB', 'DM']), rint(46, 56), rint(17, 19), 12); p.pot = Math.max(p.pot, rint(70, 82)); p.value = calcValue(p); S.players[p.id] = p; }
   // refill squads
   for (const T of S.teams) fillSquad(S, T);
+  S._aiMoved = new Set(); aiTransfers(S, 2);
   for (const k of Object.keys(S.reports)) if (!k.startsWith((S.season + 1) + ':')) delete S.reports[k];
   S.inbox = [];
   S.season++; S.round = 0; S.phase = 'season'; S.fixtures = makeFixtures(S.teams.length); S.lastRound = []; S.seasonSummary = null;
   const user = S.teams[S.user];
-  for (const t of S.teams) if (t.id !== S.user) t.cash = Math.round((t.cash + 3 + t.rep * 0.5) * 100) / 100;
+  // a club sitting on far more money than it needs spends a share of it on facilities and staff
+  for (const t of S.teams) if (t.id !== S.user) { const cap = 25 + t.rep * 6; if (t.cash > cap) t.cash = Math.round((cap + (t.cash - cap) * 0.5) * 100) / 100; }
+  for (const t of S.teams) if (t.id !== S.user) { const pos = prevTable.findIndex(r => r.id === t.id) + 1, prize = pos ? 1 + (S.teams.length - pos) * 0.85 : 0; t.cash = Math.round((t.cash + 3 + t.rep * 0.5 + prize) * 100) / 100; }
   const tv = Math.round((3 + user.rep * 0.5) * 10) / 10; user.cash = Math.round((user.cash + tv) * 100) / 100; ledger(S, 'TV revenue', tv);
   for (const T of S.teams) { if (T.id !== S.user) { FM.setFormation(S, T, T.formation); T.lineup = FM.autoPick(S, T, T.formation).ids; } }
   FM.fixLineup(S, user);
+  setExpectations(S);
   addNews(S, `Season ${S.season} begins. The board expects ${expectation(S, S.user).toLowerCase()}.`);
   FM.save();
 };
@@ -586,6 +605,52 @@ FM.newJob = function (S, tid) {
   addNews(S, 'You are the new manager of ' + T.name + '.');
   FM.save();
 };
+
+// ---------- computer clubs' transfers ----------
+// Each club looks at its weakest starter and buys a clearly better player for that position if it can pay the fee
+// and still afford the wages. Your players are never taken this way (clubs bid for them through your inbox).
+function aiTransfers(S, maxBuys) {
+  const done = [];
+  const order = S.teams.filter(t => t.id !== S.user).sort(() => Math.random() - 0.5);
+  for (let k = 0; k < maxBuys; k++) for (const T of order) {
+    const slots = FORMATIONS[T.formation], xi = FM.autoPick(S, T, T.formation, true).ids;
+    // starters from weakest to strongest; the first position where a clear upgrade is affordable gets it
+    const spots = [];
+    xi.forEach((id, i) => { if (id == null) return; const p = S.players[id], role = slots[i][0]; spots.push({ role, v: calcOvr(p, role) * compat(p.pos, role) }); });
+    spots.sort((a, b) => a.v - b.v);
+    const inc = FM.income(S, T), wages = FM.wageBill(S, T);
+    const room = inc.sponsor + inc.gate / 2 - wages;              // money left per match after wages
+    let best = null;
+    for (const weak of spots) {
+      for (const p of Object.values(S.players)) {
+        if (p.pos !== weak.role || p.tid === S.user || p.tid === T.id || p.age > 31 || !FM.avail(p) || p.ovr < weak.v + 3) continue;
+        if (S._aiMoved && S._aiMoved.has(p.id)) continue;
+        const seller = p.tid >= 0 ? S.teams[p.tid] : null;
+        if (seller && (seller.squad.length <= 18 || p.pos === 'GK' && seller.squad.filter(id => S.players[id].pos === 'GK').length <= 2)) continue;
+        const price = FM.askPrice(S, p);
+        if (price > T.cash * 0.6 || T.cash - price < 3 || room - p.wage < -0.6) continue;
+        if (!best || p.ovr > best.p.ovr || p.ovr === best.p.ovr && price < best.price) best = { p, price, seller };
+      }
+      if (best) break;
+    }
+    if (!best) continue;
+    const { p, price, seller } = best;
+    if (seller) { seller.cash = Math.round((seller.cash + price) * 100) / 100; removeFromTeam(S, seller, p); fillSquad(S, seller); seller.lineup = FM.autoPick(S, seller, seller.formation).ids; }
+    T.cash = Math.round((T.cash - price) * 100) / 100; addToTeam(S, T, p); delete p.paid;
+    while (T.squad.length > 26) {
+      const gks = T.squad.filter(id => S.players[id].pos === 'GK').length;
+      const w = T.squad.map(id => S.players[id]).filter(x => x !== p && !(x.pos === 'GK' && gks <= 2)).sort((x, y) => x.ovr - y.ovr)[0];
+      if (!w) break; removeFromTeam(S, T, w); w.tid = -1;
+    }
+    T.lineup = FM.autoPick(S, T, T.formation).ids;
+    (S._aiMoved = S._aiMoved || new Set()).add(p.id);
+    done.push({ p, T, seller, price });
+  }
+  done.sort((a, b) => b.price - a.price).slice(0, 4).forEach(d => addNews(S, `${d.T.name} signed ${d.p.name} (${d.p.pos}, ${d.p.ovr})${d.seller ? ' from ' + d.seller.name : ''} for ${FM.fmtM(d.price)}.`, 'info'));
+  if (done.length > 4) addNews(S, `${done.length - 4} more transfers between other clubs.`, 'info');
+  return done.length;
+}
+FM.aiTransfers = aiTransfers;
 
 // ---------- transfers ----------
 function isStar(S, p) {
@@ -714,7 +779,7 @@ FM.answerBid = function (S, bidId, accept) {
 
 // ---------- save / load ----------
 const KEY = 'touchline-save-v1';
-FM.serialize = () => { if (!FM.S) return null; const s = Object.assign({}, FM.S); delete s._names; return JSON.stringify(s); };
+FM.serialize = () => { if (!FM.S) return null; const s = Object.assign({}, FM.S); delete s._names; delete s._aiMoved; return JSON.stringify(s); };
 FM.save = function () {
   try { const j = FM.serialize(); if (j) localStorage.setItem(KEY, j); return true; }
   catch (e) {

@@ -442,7 +442,7 @@ function seasonEndHTML(S) {
 A.newseason = () => { FM.startNextSeason(FM.S); UI.tab = 'home'; UI.lgRound = null; UI.screen = 'hub'; render(); };
 function sackedHTML(S) {
   const T = S.teams[S.user];
-  const opts = S.teams.filter(t => t.id !== S.user).sort((a, b) => a.q - b.q).slice(0, 6);
+  const opts = S.teams.filter(t => t.id !== S.user).sort((a, b) => FM.teamStr(S, a) - FM.teamStr(S, b)).slice(0, 6);
   return `<div class="page"><div class="sec"><h2>You have been sacked</h2></div><div class="card"><p style="margin:0 0 6px">The board at <b>${esc(T.name)}</b> has lost faith in you after the results this season.</p><p class="mute" style="margin:0">Your career is not over. These clubs are looking for a manager.</p></div>
    <div class="club-pick">${opts.map(t => `<button class="club-opt" data-a="newjob" data-i="${t.id}">${kit(t.c1)}<div class="sp"><div class="nm">${esc(t.name)}</div><div class="sub">${FM.expectation(S, t.id)}</div></div><b class="num" style="font-size:20px">${t.q}</b></button>`).join('')}</div>
    <button class="btn block" data-a="quit">Quit to title</button></div>`;

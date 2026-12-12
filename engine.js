@@ -630,6 +630,7 @@ class Match {
       def.red = true; def.onPitch = false; def.st.minOff = this.t; DT_.stats.red++;
       this.ev('red', def.side, `RED CARD! ${def.name} (${DT_.name}) is sent off` + (card === 'red2' ? ' for a second yellow.' : '.'), { pid: def.id });
       if (DT_.isUser) this.alerts.push({ type: 'red', ep: def });
+      if (def.role === 'GK') this.replaceKeeper(DT_, def);
     }
     if (Math.random() < 0.01) this.injure(att);
     if (inBox) this.penalty(att.side, att); else this.restart('free', att.side, att.x, att.y, att);
@@ -664,6 +665,19 @@ class Match {
       this.lastPass = null;
       this.launch(taker, { kind: 'shot', outcome, tx: goalX + (side === 0 ? 0.4 : -0.4), ty, speed: 24 });
     };
+  }
+
+  // a keeper who is sent off is replaced: the reserve keeper comes on for an attacker, or an outfield player goes in goal
+  replaceKeeper(T, gone) {
+    const slot = gone.slotIdx;
+    const bk = T.subsLeft > 0 ? T.benchP.find(p => p.pos === 'GK' && p.inj <= 0 && p.susp <= 0) : null;
+    const field = T.players.filter(p => p.onPitch && p.role !== 'GK');
+    if (bk && field.length) {
+      const out = field.slice().sort((a, b) => (b.attacker - a.attacker) || (a.p.ovr - b.p.ovr))[0];
+      if (this.substitute(T.side, out.id, bk.id)) { const ep = T.players.find(p => p.id === bk.id); this.applyRole(ep, T.formation, slot); return; }
+    }
+    const stand = field.sort((a, b) => b.p.gk - a.p.gk)[0];
+    if (stand) { this.applyRole(stand, T.formation, slot); this.ev('info', T.side, `${stand.name} goes in goal.`, { pid: stand.id }); }
   }
 
   injure(ep) {
