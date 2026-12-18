@@ -1,0 +1,9 @@
+# Netlify: publish only the browser game, not the launcher, tests or tools.
+[build]
+  command = "mkdir -p dist && cp index.html style.css *.js dist/"
+  publish = "dist"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Robots-Tag = "noindex"
