@@ -3,10 +3,63 @@
 const FM = G.FM = G.FM || {};
 
 FM.clamp = (v, a, b) => v < a ? a : v > b ? b : v;
-FM.rnd = (a, b) => a + Math.random() * (b - a);
-FM.rint = (a, b) => Math.floor(a + Math.random() * (b - a + 1));
-FM.pick = a => a[Math.floor(Math.random() * a.length)];
-FM.randn = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+// ---------- seeded randomness ----------
+// Any object with an integer `rng` field is a random source (a career, a match). FM.withRng(src, fn) makes it the
+// current source while fn runs; the state lives in the object, so it is saved with a career and replays exactly.
+let src = null;
+FM.random = () => {
+  if (!src) return Math.random();
+  src.rng = (src.rng + 0x6D2B79F5) | 0;
+  let t = src.rng; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+FM.useRng = s => { const old = src; src = s; return old; };
+FM.withRng = (s, fn) => { const old = src; src = s; try { return fn(); } finally { src = old; } };
+FM.newSeed = () => Math.floor(Math.random() * 4294967296) | 0;
+FM.hash = (...xs) => { let h = 2166136261; for (const c of xs.join('|')) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); return h ^ (h >>> 12); };
+
+// ---------- portable math ----------
+// Browsers may round exp, log, sin, pow and hypot differently in the last digit, and one digit is enough to turn the
+// same seed into a different match. These use only + - * / and sqrt, which every browser computes identically.
+const LN2 = 0.6931471805599453, PI = Math.PI;
+const mexp = x => {
+  if (x > 700) x = 700; if (x < -700) return 0;
+  const k = Math.round(x / LN2), r = x - k * LN2; let s = 1;
+  for (let i = 14; i > 0; i--) s = 1 + s * r / i;
+  for (let i = 0; i < k; i++) s *= 2; for (let i = 0; i > k; i--) s *= 0.5;
+  return s;
+};
+const mlog = x => {
+  if (!(x > 0)) return -Infinity;
+  let k = 0; while (x > 1.4142135623730951) { x *= 0.5; k++; } while (x < 0.7071067811865476) { x *= 2; k--; }
+  const z = (x - 1) / (x + 1), q = z * z; let s = 0;
+  for (let i = 23; i > 0; i -= 2) s = s * q + 1 / i;
+  return 2 * z * s + k * LN2;
+};
+const msin = x => {
+  x -= 2 * PI * Math.floor(x / (2 * PI) + 0.5);
+  if (x > PI / 2) x = PI - x; else if (x < -PI / 2) x = -PI - x;
+  const q = x * x; let s = 1;
+  for (let i = 19; i > 1; i -= 2) s = 1 - s * q / (i * (i - 1));
+  return x * s;
+};
+const matan = z => {
+  if (z < 0) return -matan(-z); if (z > 1) return PI / 2 - matan(1 / z);
+  z = z / (1 + Math.sqrt(1 + z * z)); z = z / (1 + Math.sqrt(1 + z * z));
+  const q = z * z; let s = 0; for (let i = 25; i > 0; i -= 2) s = 1 / i - q * s;
+  return 4 * z * s;
+};
+FM.math = {
+  exp: mexp, log: mlog, sin: msin, cos: x => msin(x + PI / 2),
+  pow: (a, b) => a > 0 ? mexp(b * mlog(a)) : 0,
+  atan2: (y, x) => x > 0 ? matan(y / x) : x < 0 ? matan(y / x) + (y >= 0 ? PI : -PI) : y > 0 ? PI / 2 : y < 0 ? -PI / 2 : 0,
+  hyp: (x, y) => Math.sqrt(x * x + y * y)
+};
+
+FM.rnd = (a, b) => a + FM.random() * (b - a);
+FM.rint = (a, b) => Math.floor(a + FM.random() * (b - a + 1));
+FM.pick = a => a[Math.floor(FM.random() * a.length)];
+FM.randn = () => { let u = 0, v = 0; while (!u) u = FM.random(); while (!v) v = FM.random(); return Math.sqrt(-2 * mlog(u)) * msin(2 * PI * (v + 0.25)); };
 
 FM.FIRST = ['Liam','Mateo','Luca','Noah','Arda','Emre','Kerem','Yusuf','Mert','Jonas','Felix','Hugo','Leon','Theo','Oscar','Ivan','Marko','Luka','Andre','Diego','Rafael','Joao','Tiago','Pablo','Sergio','Marco','Matteo','Nico','Elias','Ruben','Kai','Omar','Karim','Youssef','Idris','Kofi','Kwame','Tariq','Samir','Daniel','Jack','Harry','Callum','Rory','Connor','Alfie','Declan','Sven','Erik','Lars','Anton','Pavel','Dmitri','Jakub','Milan','Stefan','Nikola','Dario','Enzo','Gabriel','Lucas','Thiago','Bruno','Hakan','Cem','Baris','Deniz','Yannick','Marcus','Tomas'];
 FM.LAST = ['Kaya','Demir','Yilmaz','Celik','Aksoy','Schmidt','Becker','Hoffmann','Keller','Rossi','Bianchi','Moretti','Conti','Silva','Santos','Costa','Pereira','Almeida','Garcia','Lopez','Navarro','Ortega','Romero','Dupont','Moreau','Laurent','Girard','Martin','Smith','Walker','Hughes','Doyle','Murphy','Carter','Bennett','Fletcher','Hayes','Novak','Horvat','Kovac','Petrov','Ivanov','Volkov','Sokolov','Jansen','De Vries','Bakker','Visser','Lindqvist','Nilsen','Eriksson','Larsen','Okafor','Mensah','Diallo','Traore','Camara','Toure','Haddad','Nasser','Mansour','Farouk','Reyes','Torres','Vargas','Mendes','Ribeiro','Ferreira','Lang','Vogel','Brandt','Kruger','Weber','Zielinski','Nowak','Kowalski','Popescu','Dragan','Markovic','Jovanovic','Stojanovic','Lund','Holm','Berg','Dahl','Moss','Rhodes','Quinn','Stone','Marsh'];
@@ -87,7 +140,7 @@ FM.calcOvr = (p, pos) => {
 // smooth age curve (17..36) instead of big steps between ages
 const AGE_MUL = [1.5, 1.47, 1.43, 1.4, 1.35, 1.28, 1.22, 1.17, 1.13, 1.09, 1.05, 1.0, 0.94, 0.86, 0.76, 0.64, 0.52, 0.42, 0.33, 0.25];
 const valueAt = (p, shift) => {
-  let v = 0.4 * Math.exp((p.ovr - shift - 50) / 8);
+  let v = 0.4 * mexp((p.ovr - shift - 50) / 8);
   const a = p.age;
   v *= AGE_MUL[Math.max(17, Math.min(36, a)) - 17];
   if (a <= 23 && p.pot > p.ovr) v *= 1 + (p.pot - p.ovr) * 0.02;

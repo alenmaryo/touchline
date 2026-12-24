@@ -6,14 +6,23 @@
     "tr": "Mobil öncelikli 2D futbol menajerlik oyunu. 12 kurgusal kulüpten birini seç, diziliş ve kadronu kur, maçlarını canlı izle. Transfer, finans, kurul güveni ve çok sezonluk kariyer.",
     "en": "A mobile-first 2D football manager. Pick one of 12 fictional clubs, set your formation and squad, and watch your matches live. Transfers, finances, board confidence and a multi-season career."
   },
-  "version": "1.1.0",
+  "version": "1.2.0",
   "sha": "ff78305",
   "developer": "alenmaryo",
-  "genre": ["Sports", "Management", "Simulation"],
+  "genre": [
+    "Sports",
+    "Management",
+    "Simulation"
+  ],
   "accent": "#ffc233",
   "art": "pitch",
   "entry": "index.html",
   "repo": "alenmaryo/touchline",
   "branch": "main",
-  "window": { "width": 1280, "height": 800, "minWidth": 360, "minHeight": 560 }
+  "window": {
+    "width": 1280,
+    "height": 800,
+    "minWidth": 360,
+    "minHeight": 560
+  }
 }

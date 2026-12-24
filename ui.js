@@ -26,6 +26,8 @@ function toast(msg) {
   setTimeout(() => t.remove(), 2600);
 }
 FM.toast = toast;
+// Runs a change on the career, or asks the host for it in a league with friends. `then` gets { ok, msg } once it is settled.
+const ask = (op, args, then) => { if (FM.mp) FM.mp.call(op, args, then); else then(FM[op](FM.S, ...args) || { ok: true }); };
 
 // ---------- icons ----------
 const ICON = {
@@ -44,7 +46,9 @@ function render(keepScroll) {
   if (UI.screen !== 'title' && FM.stopDemo) FM.stopDemo();
   if (UI.screen === 'match') { FM.renderMatch(); renderSheet(); return; }
   if (FM.stopLoop) FM.stopLoop();
+  if (FM.mp && UI.screen !== 'report' && UI.screen !== 'seasonEnd') { app.innerHTML = FM.mp.screen() || hubHTML(S); renderSheet(); window.scrollTo(0, keepScroll ? y : 0); return; }
   switch (UI.screen) {
+    case 'mp': app.innerHTML = FM.mpMenuHTML(); break;
     case 'title': app.innerHTML = titleHTML(); FM.startDemo && FM.startDemo(); break;
     case 'setup': app.innerHTML = setupHTML(); break;
     case 'hub': app.innerHTML = hubHTML(S); break;
@@ -69,13 +73,16 @@ FM.openSheet = openSheet;
 A.closeSheet = () => { const wasManage = UI.sheet && UI.sheet.type === 'manage'; UI.sheet = null; renderSheet(); if (wasManage && FM.afterManage) FM.afterManage(); };
 
 // ---------- title / setup ----------
+const importInput = '<input id="savefile" type="file" accept=".json,application/json" hidden>';
 function titleHTML() {
   return `<div class="title"><canvas id="demo"></canvas>
     <div><div class="micro acc">A football management sim</div>
     <h1>TOUCH<br><span>LINE</span></h1>
     <p>Pick a club, set the shape, and watch every match unfold live on the pitch. Manage squad, tactics, transfers and a board that is always counting.</p>
     <div class="acts">${FM.hasSave() ? `<button class="btn pri" data-a="continue">Continue career</button>` : ''}
-    <button class="btn ${FM.hasSave() ? '' : 'pri'}" data-a="titleNew">New career</button></div></div></div>`;
+    <button class="btn ${FM.hasSave() ? '' : 'pri'}" data-a="titleNew">New career</button>
+    <button class="btn" data-a="mpMenu">Play with friends</button>
+    <button class="btn ghost" data-a="importPick" style="min-height:40px;font-size:15px">Load a save file</button>${importInput}</div></div></div>`;
 }
 A.titleNew = () => { UI.setup.armed = false; UI.screen = 'setup'; render(); };
 A.continue = () => { if (FM.load()) { enterHub(); } else toast('No save found.'); };
@@ -137,8 +144,8 @@ function hubHTML(S) {
   const nf = FM.nextFixture(S);
   return `<header class="top">
     <div class="club">${dot(T.c1)}<span>${esc(T.short)}</span></div>
-    <div class="meta"><b>Season ${S.season} · Matchday ${Math.min(S.round + 1, FM.ROUNDS)}/${FM.ROUNDS}</b>${esc(S.manager)} · ${fmtM(T.cash)}</div>
-    ${nf ? `<button class="btn pri sm" data-a="play">Play</button>` : ''}
+    <div class="meta"><b>Season ${S.season} · Matchday ${Math.min(S.round + 1, FM.rounds(S))}/${FM.rounds(S)}</b>${esc(S.manager)} · ${fmtM(T.cash)}</div>
+    ${nf ? (FM.mp ? FM.mp.readyButton('sm') : `<button class="btn pri sm" data-a="play">Play</button>`) : ''}
   </header>
   <main class="page">${body}</main>
   <nav class="tabbar" aria-label="Main">${tabs.map(([k, l]) => `<button class="${UI.tab === k ? 'on' : ''}" data-a="nav" data-t="${k}" aria-label="${l}">${icon(k)}<span>${l}</span>${k === 'market' && bids ? `<i class="badge">${bids}</i>` : ''}${k === 'tactics' && bad ? `<i class="badge">${bad}</i>` : ''}</button>`).join('')}</nav>`;
@@ -163,16 +170,17 @@ function homeHTML(S, T) {
       <div class="row" style="justify-content:space-between;font-size:13px;color:var(--mute);margin-bottom:12px"><span>Your XI</span><span>Opponent form ${formChips(orow.form)}</span><span>Their XI</span></div>
       ${star ? `<div style="font-size:13px;color:var(--mute);margin-bottom:12px">Danger man: <b style="color:var(--ink)">${esc(star.name)}</b> ${posChip(star.pos)} ${star.ovr}</div>` : ''}
       ${bad.length ? `<div class="alert bad" style="margin-bottom:12px"><div class="sp">${bad.length} unavailable in your XI (${esc(bad.map(p => surname(p.name)).join(', '))})</div><button class="btn sm" data-a="autofix">Auto-fix</button></div>` : ''}
-      <div class="row"><button class="btn pri sp" data-a="play" style="min-height:52px;font-size:17px">Play match</button><button class="btn" data-a="simInstant" style="min-height:52px">Sim</button></div>
+      ${FM.mp ? FM.mp.readyButton('sp') : `<div class="row"><button class="btn pri sp" data-a="play" style="min-height:52px;font-size:17px">Play match</button><button class="btn" data-a="simInstant" style="min-height:52px">Sim</button></div>`}
     </section>`;
   }
+  if (FM.mp) h = FM.mp.friendsCard() + h;
   h += `<section><div class="sec"><h2>Standing</h2><span class="micro">Board confidence ${Math.round(S.board)}%</span></div>
     <div class="card flush" style="margin-top:8px">${miniTable(S, tab)}</div>
     <div class="card" style="margin-top:10px"><div class="row"><span class="micro">Board</span>${bar(S.board, S.board < 25 ? 'low' : S.board < 45 ? 'warn' : '')}<span class="num mute" style="font-size:13px">${Math.round(S.board)}%</span></div><div class="mute" style="font-size:13px;margin-top:6px">Expectation: ${FM.expectation(S, S.user)}</div></div></section>`;
   if (S.lastRound.length) {
     h += `<section><div class="sec"><h2>Last matchday</h2></div><div class="card flush" style="margin-top:8px">${S.lastRound.map(r => {
       const H = S.teams[r.h], Aw = S.teams[r.a];
-      return `<div class="row" style="padding:10px 14px;border-top:1px solid var(--line);${r.user ? 'background:rgba(255,194,51,.09)' : ''}"><span class="sp" style="text-align:right;font-weight:${r.user && r.h === S.user ? 800 : 500}">${esc(H.name)}</span><b class="num" style="font-family:var(--disp);font-size:22px;min-width:56px;text-align:center">${r.hg} - ${r.ag}</b><span class="sp" style="font-weight:${r.user && r.a === S.user ? 800 : 500}">${esc(Aw.name)}</span></div>`;
+      return `<div class="row" style="padding:10px 14px;border-top:1px solid var(--line);${r.h === S.user || r.a === S.user ? 'background:rgba(255,194,51,.09)' : ''}"><span class="sp" style="text-align:right;font-weight:${r.h === S.user ? 800 : 500}">${esc(H.name)}</span><b class="num" style="font-family:var(--disp);font-size:22px;min-width:56px;text-align:center">${r.hg} - ${r.ag}</b><span class="sp" style="font-weight:${r.a === S.user ? 800 : 500}">${esc(Aw.name)}</span></div>`;
     }).join('').replace('border-top:1px solid var(--line);', '')}</div></section>`;
   }
   const inj = T.squad.map(id => S.players[id]).filter(p => p.inj > 0 || p.susp > 0);
@@ -227,8 +235,8 @@ FM.sheets.player = function (s) {
    ${mine ? `<div class="row"><button class="btn sp" data-a="listp" data-id="${p.id}">${p.listed ? 'Remove from sale list' : 'List for sale'}</button><button class="btn bad" data-a="quicksell" data-id="${p.id}">Sell now ${fmtM(Math.round(Math.min(p.value * FM.formMul(p) * 0.8, p.paid != null ? p.paid : Infinity) * 20) / 20)}</button></div>`
      : `<button class="btn pri block" data-a="offer" data-id="${p.id}">Make an offer · asking ${fmtM(FM.askPrice(S, p))}</button>`}`;
 };
-A.listp = d => { FM.toggleList(FM.S, +d.id); renderSheet(); render(true); renderSheet(); };
-A.quicksell = d => { const r = FM.quickSell(FM.S, +d.id); toast(r.msg); if (r.ok) { UI.sheet = null; } render(true); };
+A.listp = d => ask('toggleList', [+d.id], r => { if (!r.ok) toast(r.msg); render(true); });
+A.quicksell = d => ask('quickSell', [+d.id], r => { toast(r.msg); if (r.ok) UI.sheet = null; render(true); });
 
 // ---------- tactics ----------
 const PITCH_SVG = `<svg viewBox="0 0 68 105" preserveAspectRatio="none" fill="none" stroke="rgba(255,255,255,.55)" stroke-width=".4"><rect x=".3" y=".3" width="67.4" height="104.4"/><path d="M0 52.5H68"/><circle cx="34" cy="52.5" r="9.15"/><circle cx="34" cy="52.5" r=".5" fill="rgba(255,255,255,.6)"/><rect x="13.84" y=".3" width="40.32" height="16.5"/><rect x="24.84" y=".3" width="18.32" height="5.5"/><rect x="13.84" y="88.2" width="40.32" height="16.5"/><rect x="24.84" y="99.2" width="18.32" height="5.5"/><path d="M26.69 16.8A9.15 9.15 0 0 0 41.31 16.8"/><path d="M26.69 88.2A9.15 9.15 0 0 0 41.31 88.2"/><circle cx="34" cy="11" r=".5" fill="rgba(255,255,255,.6)"/><circle cx="34" cy="94" r=".5" fill="rgba(255,255,255,.6)"/></svg>`;
@@ -287,8 +295,8 @@ function leagueHTML(S) {
   if (UI.lg === 'table') {
     body = `<div class="card flush scroll-x"><table class="tbl"><thead><tr><th>#</th><th>Club</th><th>P</th><th class="hide-s">W</th><th class="hide-s">D</th><th class="hide-s">L</th><th>GD</th><th>Pts</th><th class="hide-s">Form</th></tr></thead><tbody>${tab.map(r => `<tr class="${r.id === S.user ? 'me' : ''}"><td>${r.pos}</td><td><button class="tn linkbtn" data-a="clubview" data-t="${r.id}" aria-label="View squad">${dot(S.teams[r.id].c1)}${esc(S.teams[r.id].name)} <span class="mute">›</span></button></td><td>${r.p}</td><td class="hide-s">${r.w}</td><td class="hide-s">${r.d}</td><td class="hide-s">${r.l}</td><td>${r.gd > 0 ? '+' : ''}${r.gd}</td><td><b>${r.pts}</b></td><td class="hide-s">${formChips(r.form)}</td></tr>`).join('')}</tbody></table></div><div class="mute" style="font-size:12.5px;text-align:center">Tap a club to see its squad.</div>`;
   } else if (UI.lg === 'fixtures') {
-    const r = UI.lgRound == null ? Math.min(S.round, FM.ROUNDS - 1) : UI.lgRound;
-    body = `<div class="row"><button class="btn sm" data-a="lground" data-d="-1" ${r <= 0 ? 'disabled' : ''}>‹</button><div class="sp" style="text-align:center"><b style="font-family:var(--disp);font-size:22px">MATCHDAY ${r + 1}</b></div><button class="btn sm" data-a="lground" data-d="1" ${r >= FM.ROUNDS - 1 ? 'disabled' : ''}>›</button></div>
+    const r = UI.lgRound == null ? Math.min(S.round, FM.rounds(S) - 1) : UI.lgRound;
+    body = `<div class="row"><button class="btn sm" data-a="lground" data-d="-1" ${r <= 0 ? 'disabled' : ''}>‹</button><div class="sp" style="text-align:center"><b style="font-family:var(--disp);font-size:22px">MATCHDAY ${r + 1}</b></div><button class="btn sm" data-a="lground" data-d="1" ${r >= FM.rounds(S) - 1 ? 'disabled' : ''}>›</button></div>
     <div class="card flush">${S.fixtures[r].map((m, i) => {
       const H = S.teams[m.h], Aw = S.teams[m.a], mine = m.h === S.user || m.a === S.user;
       return `<button class="pl" style="grid-template-columns:1fr auto 1fr;${mine ? 'background:rgba(255,194,51,.09)' : ''}" data-a="fixture" data-r="${r}" data-i="${i}" ${m.done ? '' : 'disabled'}><span style="text-align:right;font-weight:${m.h === S.user ? 800 : 500}">${esc(H.name)}</span><b class="num" style="font-family:var(--disp);font-size:22px;min-width:64px;text-align:center">${m.done ? `${m.hg} - ${m.ag}` : '<span class="mute">v</span>'}</b><span style="font-weight:${m.a === S.user ? 800 : 500}">${esc(Aw.name)}</span></button>`;
@@ -301,7 +309,7 @@ function leagueHTML(S) {
   return `<div class="sec"><h2>League</h2><span class="micro">Season ${S.season}</span></div><div class="seg">${tabs.map(([k, l]) => `<button class="${UI.lg === k ? 'on' : ''}" data-a="lgtab" data-v="${k}">${l}</button>`).join('')}</div>${body}`;
 }
 A.lgtab = d => { UI.lg = d.v; render(true); };
-A.lground = d => { const S = FM.S; const r = UI.lgRound == null ? Math.min(S.round, FM.ROUNDS - 1) : UI.lgRound; UI.lgRound = Math.max(0, Math.min(FM.ROUNDS - 1, r + +d.d)); render(true); };
+A.lground = d => { const S = FM.S; const r = UI.lgRound == null ? Math.min(S.round, FM.rounds(S) - 1) : UI.lgRound; UI.lgRound = Math.max(0, Math.min(FM.rounds(S) - 1, r + +d.d)); render(true); };
 // ---------- other clubs' squads ----------
 FM.sheets.club = function (s) {
   const S = FM.S, T = S.teams[s.tid]; if (!T) return '';
@@ -318,7 +326,7 @@ A.fixture = d => openSheet({ type: 'fixture', r: +d.r, i: +d.i });
 FM.sheets.fixture = function (s) {
   const S = FM.S, m = S.fixtures[s.r][s.i], H = S.teams[m.h], Aw = S.teams[m.a];
   const line = x => `<div>${esc(surname(S.players[x.pid] ? S.players[x.pid].name : '?'))} <span class="mute">${esc(x.min)}'</span></div>`;
-  const rep = S.reports[S.season + ':' + s.r];
+  const rep = S.reports[FM.reportKey(S, s.r, m)];
   return `<div class="hd"><h2>Matchday ${s.r + 1}</h2><button class="x" data-a="closeSheet" aria-label="Close">×</button></div>
    <div class="hero-score"><div class="tn">${kit(H.c1)}${esc(H.short)}</div><div class="s">${m.hg}-${m.ag}</div><div class="tn">${kit(Aw.c1)}${esc(Aw.short)}</div></div>
    <div class="scorers"><div>${m.sc.filter(x => x.side === 0).map(line).join('') || '&nbsp;'}</div><div>${m.sc.filter(x => x.side === 1).map(line).join('') || '&nbsp;'}</div></div>
@@ -396,7 +404,7 @@ A.mkage = d => mkSet({ age: d.v === '0' ? 0 : d.v });
 A.mkopen = () => { UI.mk.open = !UI.mk.open; render(true); };
 A.mkreset = () => mkSet({ pos: '', free: false, afford: false, price: 0, ovr: 0, age: 0 });
 A.mkmore = () => { UI.mk.n += 40; const el = $('#mklist'); if (el) el.innerHTML = marketList(FM.S); };
-A.bid = d => { const r = FM.answerBid(FM.S, +d.id, d.v === '1'); toast(r.msg); render(true); };
+A.bid = d => ask('answerBid', [+d.id, d.v === '1'], r => { toast(r.msg); render(true); });
 A.offer = d => openSheet({ type: 'offer', id: +d.id, msg: '' });
 FM.sheets.offer = function (s) {
   const S = FM.S, p = S.players[s.id], ask = FM.askPrice(S, p), T = S.teams[S.user];
@@ -412,9 +420,13 @@ A.offpreset = d => { $('#offamt').value = d.v; };
 A.doOffer = d => {
   const v = parseFloat($('#offamt').value);
   if (!(v >= 0)) { $('#offmsg').textContent = 'Enter an amount.'; return; }
-  const r = FM.makeOffer(FM.S, +d.id, Math.round(v * 100) / 100);
-  if (r.ok) { UI.sheet = null; toast(r.msg); render(true); }
-  else { $('#offmsg').textContent = r.msg; $('#offmsg').style.color = 'var(--bad)'; if (r.counter) $('#offamt').value = r.counter; }
+  const id = +d.id; $('#offmsg').textContent = FM.mp ? 'Sending the offer...' : '';
+  ask('makeOffer', [id, Math.round(v * 100) / 100], r => {
+    const here = UI.sheet && UI.sheet.type === 'offer' && UI.sheet.id === id;
+    if (r.ok) { if (here) UI.sheet = null; toast(r.msg); render(true); return; }
+    if (!here) { toast(r.msg); return; }
+    $('#offmsg').textContent = r.msg; $('#offmsg').style.color = 'var(--bad)'; if (r.counter) $('#offamt').value = r.counter;
+  });
 };
 
 // ---------- club ----------
@@ -439,17 +451,29 @@ function clubHTML(S, T) {
       <div class="card"><div class="micro">Coaching staff</div><div class="num" style="font-size:20px;font-weight:800;margin:4px 0">Level ${ti.coach}/${FM.COACH_MAX}</div><div class="mute" style="font-size:12.5px">+${Math.round((ti.coachMul - 1) * 100)}% progress · ${ti.slots} individual plans</div>${ti.coachCost != null ? `<button class="btn sm block" style="margin-top:8px" data-a="upCoach">Upgrade · ${fmtM(ti.coachCost)}</button>` : '<div class="mute" style="margin-top:8px;font-size:12.5px">Best staff</div>'}</div>
       <div class="card"><div class="micro">Academy</div><div class="num" style="font-size:20px;font-weight:800;margin:4px 0">Level ${ti.academy}/${FM.ACADEMY_MAX}</div><div class="mute" style="font-size:12.5px">${ti.academy ? 'Raises potential of players 21 and under each summer' : 'Not built yet'}</div>${ti.academyCost != null ? `<button class="btn sm block" style="margin-top:8px" data-a="upAcademy">${ti.academy ? 'Upgrade' : 'Build'} · ${fmtM(ti.academyCost)}</button>` : '<div class="mute" style="margin-top:8px;font-size:12.5px">Best academy</div>'}</div></div>
      <div class="mute" style="font-size:12.5px;margin-top:8px">Staff running cost ${fmtM(ti.staff)} per match. ${planned.length}/${ti.slots} individual plans used${planned.length ? ': ' + planned.map(p => esc(FM.h.surname(p.name)) + ' (' + p.focus.toUpperCase() + ')').join(', ') : '. Open a player in your squad to set one'}.</div></section>
-   <section><div class="sec"><h2>Match options</h2></div><div class="card" style="margin-top:8px"><div class="row"><div class="sp"><b>Key moments</b><div class="mute" style="font-size:13px;margin-top:2px">When your player has a big chance in open play, the match stops and you take the shot: press where to aim, hold for power, release.</div></div><div class="chips" style="flex-wrap:nowrap"><button class="chip ${FM.opts.moments ? 'on' : ''}" data-a="optMoments" data-v="1">On</button><button class="chip ${FM.opts.moments ? '' : 'on'}" data-a="optMoments" data-v="0">Off</button></div></div></div></section>
+   ${FM.mp ? '' : `<section><div class="sec"><h2>Match options</h2></div><div class="card" style="margin-top:8px"><div class="row"><div class="sp"><b>Key moments</b><div class="mute" style="font-size:13px;margin-top:2px">When your player has a big chance in open play, the match stops and you take the shot: press where to aim, hold for power, release.</div></div><div class="chips" style="flex-wrap:nowrap"><button class="chip ${FM.opts.moments ? 'on' : ''}" data-a="optMoments" data-v="1">On</button><button class="chip ${FM.opts.moments ? '' : 'on'}" data-a="optMoments" data-v="0">Off</button></div></div></div></section>`}
    <section><div class="sec"><h2>Recent money</h2></div><div class="card flush" style="margin-top:8px">${S.ledger.slice(0, 10).map((l, i) => `<div class="row" style="padding:9px 14px;${i ? 'border-top:1px solid var(--line)' : ''}"><span class="micro" style="width:44px">MD${l.r + 1}</span><span class="sp" style="font-size:14px">${esc(l.label)}</span><b class="num ${l.amt >= 0 ? 'good' : 'bad'}">${l.amt >= 0 ? '+' : ''}${fmtM(l.amt)}</b></div>`).join('') || '<div class="mute" style="padding:14px">No transactions yet.</div>'}</div></section>
    ${S.history.length ? `<section><div class="sec"><h2>History</h2></div><div class="card flush" style="margin-top:8px">${S.history.map(h => `<div class="row" style="padding:9px 14px;border-top:1px solid var(--line)"><b>Season ${h.season}</b><span class="sp mute">Champions ${esc(h.champion)}</span><b>${h.pos}${['th', 'st', 'nd', 'rd'][(h.pos % 10 < 4 && (h.pos < 11 || h.pos > 13)) ? h.pos % 10 : 0]} · ${h.pts} pts</b></div>`).join('')}</div></section>` : ''}
-   <div class="row"><button class="btn sp" data-a="quit">Save and quit to title</button></div>`;
+   ${FM.mp ? '<div class="row"><button class="btn sp" data-a="mpLeave">Leave the league</button></div>' : `<section><div class="sec"><h2>Save file</h2></div><div class="card" style="margin-top:8px"><div class="mute" style="font-size:13px;margin-bottom:10px">Your career is saved in this browser. Download a copy as a backup, or to carry on in another browser or on another computer.</div><div class="row"><button class="btn sp" data-a="exportSave">Download save</button><button class="btn sp" data-a="importPick">Load a save file</button></div>${importInput}</div></section>
+   <div class="row"><button class="btn sp" data-a="quit">Save and quit to title</button></div>`}`;
 }
 A.intensity = d => { FM.setIntensity(FM.S, d.v); render(true); };
-A.upCoach = () => { const r = FM.upgradeCoach(FM.S); toast(r.msg); render(true); };
-A.upAcademy = () => { const r = FM.upgradeAcademy(FM.S); toast(r.msg); render(true); };
-A.focus = d => { const r = FM.setFocus(FM.S, +d.id, d.k || null); if (!r.ok) toast(r.msg); render(true); renderSheet(); };
+A.upCoach = () => ask('upgradeCoach', [], r => { toast(r.msg); render(true); });
+A.upAcademy = () => ask('upgradeAcademy', [], r => { toast(r.msg); render(true); });
+A.focus = d => ask('setFocus', [+d.id, d.k || null], r => { if (!r.ok) toast(r.msg); render(true); });
 A.optMoments = d => { FM.setOpt('moments', d.v === '1'); render(true); };
 A.training = d => { const S = FM.S; S.teams[S.user].training = d.v; FM.save(); render(true); };
+A.exportSave = () => {
+  const j = FM.exportSave(), S = FM.S; if (!j) return;
+  const a = D.createElement('a'); a.href = URL.createObjectURL(new Blob([j], { type: 'application/json' }));
+  a.download = `touchline-${S.teams[S.user].short.toLowerCase()}-s${S.season}-md${S.round + 1}.json`; D.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast('Save downloaded.');
+};
+let armedImport = 0;
+A.importPick = () => {
+  if (FM.hasSave() && Date.now() - armedImport > 6000) { armedImport = Date.now(); toast('Loading a file replaces your saved career. Tap again to choose a file.'); return; }
+  const el = $('#savefile'); if (el) { el.value = ''; el.click(); }
+};
 A.quit = () => { FM.save(); UI.screen = 'title'; render(); };
 
 // ---------- season end / sacked ----------
@@ -461,7 +485,7 @@ function seasonEndHTML(S) {
    <div class="grid2 stack">${sm.topScorer ? `<div class="card"><div class="micro">Golden boot</div><b style="font-size:18px">${esc(sm.topScorer.name)}</b><div class="mute">${sm.topScorer.goals} goals · ${esc(S.teams[sm.topScorer.tid] ? S.teams[sm.topScorer.tid].name : '')}</div></div>` : ''}${sm.best ? `<div class="card"><div class="micro">Player of the season</div><b style="font-size:18px">${esc(sm.best.name)}</b><div class="mute">avg rating ${sm.best.avg}</div></div>` : ''}</div>
    <div class="card flush scroll-x"><table class="tbl"><thead><tr><th>#</th><th>Club</th><th>P</th><th>GD</th><th>Pts</th></tr></thead><tbody>${sm.table.map(r => `<tr class="${r.id === S.user ? 'me' : ''}"><td>${r.pos}</td><td><button class="tn linkbtn" data-a="clubview" data-t="${r.id}" aria-label="View squad">${dot(S.teams[r.id].c1)}${esc(S.teams[r.id].name)} <span class="mute">›</span></button></td><td>${r.p}</td><td>${r.gd > 0 ? '+' : ''}${r.gd}</td><td><b>${r.pts}</b></td></tr>`).join('')}</tbody></table></div>
    <div class="mute" style="font-size:13px">Next season: players age and develop, veterans retire and young talent arrives.</div>
-   <div class="sticky-cta"><button class="btn pri block" data-a="newseason" style="min-height:54px;font-size:18px">Start season ${sm.season + 1}</button></div></div>`;
+   ${FM.mp ? FM.mp.seasonButton(sm.season + 1) : `<div class="sticky-cta"><button class="btn pri block" data-a="newseason" style="min-height:54px;font-size:18px">Start season ${sm.season + 1}</button></div>`}</div>`;
 }
 A.newseason = () => { FM.startNextSeason(FM.S); UI.tab = 'home'; UI.lgRound = null; UI.screen = 'hub'; render(); };
 function sackedHTML(S) {
@@ -481,6 +505,11 @@ D.addEventListener('click', e => {
   if (fn) { e.preventDefault(); fn(el.dataset, el, e); }
 });
 D.addEventListener('change', e => {
+  if (e.target.id === 'savefile' && e.target.files[0]) {
+    const f = e.target.files[0]; if (f.size > 20 * 1024 * 1024) { toast('File is too large'); return; }
+    f.text().then(t => { const r = FM.importSave(t); toast(r.msg); if (r.ok) enterHub(); }).catch(() => toast('Could not read the file'));
+    return;
+  }
   if (e.target.id !== 'poolfile' || !e.target.files[0]) return;
   const f = e.target.files[0];
   if (f.size > 8 * 1024 * 1024) { toast('File is too large (max 8 MB)'); return; }

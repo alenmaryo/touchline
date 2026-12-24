@@ -6,7 +6,7 @@ const SHOT_RATE = 1.4, FINISHING = 1.55, PEN_AWARD = 0.1;
 const FM = G.FM;
 const { clamp, rnd, rint, pick, randn, FORMATIONS, compat } = FM;
 const L = 105, W = 68, DT = 0.2;
-const hyp = Math.hypot;
+const { hyp, sin, exp, pow, atan2 } = FM.math; // portable: the same seed gives the same match in every browser
 const ATTACKERS = { ST: 1, LW: 1, RW: 1, AM: 1 };
 
 function segDist(px, py, ax, ay, bx, by) {
@@ -20,6 +20,13 @@ const surname = n => { const p = n.split(' '); return p.length > 1 ? p.slice(1).
 class Match {
   constructor(h, a, opts) {
     this.opts = opts || {};
+    // the match is its own random source: same teams + same seed + same orders at the same ticks = same match
+    this.seed = this.rng = (this.opts.seed == null ? FM.newSeed() : this.opts.seed) | 0;
+    this.tick = 0;
+    FM.withRng(this, () => this.init(h, a));
+  }
+
+  init(h, a) {
     this.t = 0; this.half = 1; this.state = 'play';
     this.pauseT = 0; this.onResume = null; this.mode = null; this.setPiece = null;
     this.events = []; this.goals = []; this.alerts = [];
@@ -163,6 +170,7 @@ class Match {
   // ---------- main step ----------
   step() {
     if (this.state !== 'play') return;
+    this.tick++;
     const b = this.ball;
     b.px = b.x; b.py = b.y;
     for (const T of this.teams) for (const p of T.players) { p.px = p.x; p.py = p.y; }
@@ -194,7 +202,7 @@ class Match {
     const b = this.ball;
     for (const T of this.teams) {
       const arr = [];
-      for (const p of T.players) if (p.onPitch && p.role !== 'GK') arr.push([p, (p.x - b.x) ** 2 + (p.y - b.y) ** 2]);
+      for (const p of T.players) if (p.onPitch && p.role !== 'GK') arr.push([p, (p.x - b.x) * (p.x - b.x) + (p.y - b.y) * (p.y - b.y)]);
       arr.sort((a, c) => a[1] - c[1]);
       arr.forEach((e, i) => e[0].rank = i);
       T.minD = arr.length ? Math.sqrt(arr[0][1]) : 99;
@@ -219,7 +227,7 @@ class Match {
       if (step >= rem) { b.x = f.tx; b.y = f.ty; f.prog = f.d; ended = true; }
       else { b.x += b.vx * dt; b.y += b.vy * dt; f.prog += step; }
       const k = f.d > 0 ? f.prog / f.d : 1;
-      b.h = f.high ? Math.sin(Math.PI * k) * Math.min(7, f.d * 0.12) : f.kind === 'shot' ? Math.sin(Math.PI * k) * 1.2 : 0;
+      b.h = f.high ? sin(Math.PI * k) * Math.min(7, f.d * 0.12) : f.kind === 'shot' ? sin(Math.PI * k) * 1.2 : 0;
       if (f.kind === 'pass' && !ended && this.passContacts(f, ox, oy, b.x, b.y)) return;
       if (ended) { b.flight = null; b.h = 0; this.flightEnd(f); if (!b.owner && !b.flight && this.pauseT <= 0) this.checkOut(); }
       return;
@@ -236,7 +244,7 @@ class Match {
         if (!p.onPitch || p.noTouch > this.t) continue;
         const d = hyp(p.x - b.x, p.y - b.y);
         if (d > 1.7) continue;
-        let s = Math.random() * 30 + p.pac * 0.3 + p.phy * 0.2 + p.dri * 0.2 - d * 5;
+        let s = FM.random() * 30 + p.pac * 0.3 + p.phy * 0.2 + p.dri * 0.2 - d * 5;
         if (p.role === 'GK') s += 18;
         if (s > bs) { bs = s; best = p; }
       }
@@ -259,7 +267,7 @@ class Match {
       if (r < reach) {
         f.checked.add(opp);
         const p = 0.05 + 0.2 * (opp.def / 100) - (f.high ? 0.08 : 0) + (opp.role === 'GK' ? 0.2 : 0);
-        if (Math.random() < p) { this.dbg.int++; this.possess(opp); return true; }
+        if (FM.random() < p) { this.dbg.int++; this.possess(opp); return true; }
       }
     }
     return false;
@@ -274,14 +282,14 @@ class Match {
       const d = hyp(p.x - b.x, p.y - b.y);
       if (d > 3.3) continue;
       if (p === f.from && this.t - f.t0 < 1.2) continue;
-      let s = Math.random() * 28 + p.dri * 0.25 + p.pac * 0.15 + (p === f.receiver ? 30 : 0) + (p.side === f.side ? 8 : 0) - d * 6;
+      let s = FM.random() * 28 + p.dri * 0.25 + p.pac * 0.15 + (p === f.receiver ? 30 : 0) + (p.side === f.side ? 8 : 0) - d * 6;
       if (p.role === 'GK') s += 10;
       if (s > bs) { bs = s; best = p; }
     }
     if (best) {
       const mine = best.side === f.side;
-      const ok = mine ? Math.random() < 0.92 + 0.06 * (best.dri / 100) - (f.high ? 0.12 : 0)
-                      : Math.random() < 0.5 + 0.3 * best.def / 100;
+      const ok = mine ? FM.random() < 0.92 + 0.06 * (best.dri / 100) - (f.high ? 0.12 : 0)
+                      : FM.random() < 0.5 + 0.3 * best.def / 100;
       if (ok) {
         this.dbg[mine ? 'feOk' : 'feOpp']++;
         if (mine) { f.from.st.passOk++; this.teams[f.side].stats.passOk++; this.lastPass = { from: f.from, to: best, t: this.t }; }
@@ -377,7 +385,7 @@ class Match {
     const follow = { CB: .32, LB: .42, RB: .42, DM: .48, CM: .58, AM: .62, LW: .6, RW: .6, ST: .6 }[ep.role] || .4;
     const widthF = [0.85, 1, 1.15][tac.width + 1];
     let nx = ep.slot.x + (bx - 0.5) * follow + (has ? 0.05 : -0.03) + 0.05 * tac.mentality;
-    if (has && ep.attacker) nx += 0.06 + 0.04 * Math.sin(this.t * 0.35 + ep.slotIdx * 1.7);
+    if (has && ep.attacker) nx += 0.06 + 0.04 * sin(this.t * 0.35 + ep.slotIdx * 1.7);
     if (!has) nx += 0.035 * (tac.press - 1);
     nx = clamp(nx, 0.07, 0.95);
     const ny = clamp(0.5 + (ep.slot.y - 0.5) * widthF * (has ? 1.05 : 0.86) + (by - 0.5) * 0.18, 0.03, 0.97);
@@ -412,7 +420,7 @@ class Match {
     if (!c) return;
     if (c.decT > 0.7 && !this.setPiece) {
       const nd = this.nearestOpp(c.x, c.y, c.side, true)[0];
-      if (nd < 2.4) c.decT = 0.5 + Math.random() * 0.6;
+      if (nd < 2.4) c.decT = 0.5 + FM.random() * 0.6;
     }
     c.decT -= dt;
     if (c.decT <= 0) this.decide(c);
@@ -437,11 +445,11 @@ class Match {
     const [nd] = this.nearestOpp(c.x, c.y, c.side, true);
     if (sp === 'kickoff') { this.setPiece = null; this.passTo(c, this.bestPass(c, nd, T, 'kickoff') || null, nd); return; }
     if (c.role !== 'GK' && dG < 31 && sp !== 'throw' && sp !== 'goalkick') {
-      let ps = Math.pow((31 - dG) / 31, 1.6) * (0.1 + 0.035 * tac.mentality + 0.05 * (c.sho / 80));
+      let ps = pow((31 - dG) / 31, 1.6) * (0.1 + 0.035 * tac.mentality + 0.05 * (c.sho / 80));
       if (dG < 12) ps = Math.max(ps, 0.14 + 0.05 * tac.mentality);
       ps *= SHOT_RATE * (c.sho > 0 ? 1 / (1 + 0.3 * c.st.shots) : 1); // players who already shot a lot look for a team-mate
       if (nd < 1.5) ps *= 0.7;
-      if (Math.random() < ps) { if (this.wantsMoment(c, dG)) this.startMoment(c, dG, nd); else this.shoot(c, dG, nd); return; }
+      if (FM.random() < ps) { if (this.wantsMoment(c, dG)) this.startMoment(c, dG, nd); else this.shoot(c, dG, nd); return; }
     }
     if (sp === 'corner') { this.passTo(c, this.bestPass(c, nd, T, 'corner'), nd, true); return; }
     const best = this.bestPass(c, nd, T, sp);
@@ -548,13 +556,13 @@ class Match {
     const x = aim.x + randn() * sig, h = Math.max(0, aim.h + randn() * sig * 0.8 + over * 1.6);
     let outcome;
     const pBlock = mo.nd < 2 ? 0.2 : mo.nd < 4 ? 0.08 : 0.02;
-    if (Math.random() < pBlock) outcome = 'blocked';
+    if (FM.random() < pBlock) outcome = 'blocked';
     else if (Math.abs(x) > 1 || h > 1) outcome = 'miss';
     else {
       const corner = clamp(Math.abs(x - mo.kOff * 0.5), 0, 1.2);  // distance from where the keeper stands
       const powerF = power < 0.45 ? 0.45 + power : 1;
-      const pGoal = clamp((0.08 + 0.5 * corner) * powerF * (0.35 + 0.6 * Math.exp(-mo.dG / 20)) * Math.pow(70 / mo.gkv, 0.6) * (0.75 + c.sho / 300), 0.03, 0.85);
-      outcome = Math.random() < pGoal ? 'goal' : 'saved';
+      const pGoal = clamp((0.08 + 0.5 * corner) * powerF * (0.35 + 0.6 * exp(-mo.dG / 20)) * pow(70 / mo.gkv, 0.6) * (0.75 + c.sho / 300), 0.03, 0.85);
+      outcome = FM.random() < pGoal ? 'goal' : 'saved';
     }
     c.st.shots++; T.stats.shots++;
     if (outcome === 'goal' || outcome === 'saved') { c.st.sot++; T.stats.sot++; }
@@ -570,9 +578,9 @@ class Match {
     const O = this.teams[1 - c.side];
     const gk = O.players.find(p => p.onPitch && p.role === 'GK');
     const gx = c.side === 0 ? L : 0;
-    const a1 = Math.atan2(W / 2 - 3.66 - c.y, gx - c.x), a2 = Math.atan2(W / 2 + 3.66 - c.y, gx - c.x);
+    const a1 = atan2(W / 2 - 3.66 - c.y, gx - c.x), a2 = atan2(W / 2 + 3.66 - c.y, gx - c.x);
     const angF = clamp(Math.abs(a1 - a2) / 0.64, 0.2, 1.4);
-    let pg = 0.19 * angF * Math.exp(-dG / 8.5) * (0.55 + c.sho / 100 * 0.9) * (nd < 2 ? 0.7 : nd < 4 ? 0.88 : 1) / Math.pow(((gk ? gk.gk : 35) / 70), 0.8);
+    let pg = 0.19 * angF * exp(-dG / 8.5) * (0.55 + c.sho / 100 * 0.9) * (nd < 2 ? 0.7 : nd < 4 ? 0.88 : 1) / pow(((gk ? gk.gk : 35) / 70), 0.8);
     pg *= 0.85 + 0.15 * c.stam / 100;
     pg *= FINISHING;
     if (this.setPiece === 'free' && dG > 16) pg *= 0.6;
@@ -582,18 +590,18 @@ class Match {
   shoot(c, dG, nd) {
     const T = this.teams[c.side], gx = c.side === 0 ? L : 0;
     const pg = this.shotOdds(c, dG, nd);
-    const r = Math.random();
+    const r = FM.random();
     let outcome;
     if (r < pg) outcome = 'goal';
     else {
-      const q = Math.random();
+      const q = FM.random();
       const pBlock = clamp(0.22 + (nd < 3 ? 0.1 : 0) + (dG > 22 ? 0.05 : 0), 0, 0.5);
       const pSave = clamp(0.28 - 0.004 * (dG - 12), 0.12, 0.38);
       outcome = q < pBlock ? 'blocked' : q < pBlock + pSave ? 'saved' : 'miss';
     }
     let ty = W / 2, tx = gx, d = hyp(gx - c.x, W / 2 - c.y) || 1;
-    if (outcome === 'goal' || outcome === 'saved') { ty = W / 2 + (Math.random() < 0.5 ? -1 : 1) * rnd(0.8, 3.3); tx = gx + (c.side ? -0.4 : 0.4); }
-    else if (outcome === 'miss') { ty = W / 2 + (Math.random() < 0.5 ? -1 : 1) * rnd(4.2, 9); tx = gx + (c.side ? -0.4 : 0.4); }
+    if (outcome === 'goal' || outcome === 'saved') { ty = W / 2 + (FM.random() < 0.5 ? -1 : 1) * rnd(0.8, 3.3); tx = gx + (c.side ? -0.4 : 0.4); }
+    else if (outcome === 'miss') { ty = W / 2 + (FM.random() < 0.5 ? -1 : 1) * rnd(4.2, 9); tx = gx + (c.side ? -0.4 : 0.4); }
     else { const k = rnd(2, 5) / d; tx = c.x + (gx - c.x) * k; ty = c.y + (W / 2 - c.y) * k; }
     c.st.shots++; T.stats.shots++;
     if (outcome === 'goal' || outcome === 'saved') { c.st.sot++; T.stats.sot++; }
@@ -612,11 +620,11 @@ class Match {
       if (gk) { gk.st.saves++; O.stats.saves++; }
       const txt = pick([`${S} tests ${gk ? surname(gk.name) : 'the keeper'} from ${dist}m, and it is saved.`, `Good stop by ${gk ? surname(gk.name) : 'the keeper'} to deny ${S}.`, `${S} strikes from ${dist}m but the keeper gets across.`]);
       this.ev('save', c.side, txt, { pid: c.id });
-      if (gk && Math.random() < 0.62) { this.possess(gk); gk.decT = 1.6; this.setPiece = 'goalkick'; }
+      if (gk && FM.random() < 0.62) { this.possess(gk); gk.decT = 1.6; this.setPiece = 'goalkick'; }
       else {
         b.x = c.side === 0 ? L - 0.8 : 0.8; // bring the ball back inside the pitch so the rebound is not read as out of play
         b.vx = (c.side ? 1 : -1) * rnd(3, 7); b.vy = rnd(-5, 5); this.lastSide = O.side;
-        if (Math.random() < 0.3) { T.stats.corners++; this.ev('corner', c.side, 'Corner to ' + T.name); this.restart('corner', c.side, c.side === 0 ? L - 0.3 : 0.3, b.y < W / 2 ? 0.3 : W - 0.3); }
+        if (FM.random() < 0.3) { T.stats.corners++; this.ev('corner', c.side, 'Corner to ' + T.name); this.restart('corner', c.side, c.side === 0 ? L - 0.3 : 0.3, b.y < W / 2 ? 0.3 : W - 0.3); }
       }
       return;
     }
@@ -627,7 +635,7 @@ class Match {
     }
     this.ev('block', c.side, pick([`${S}'s effort is blocked.`, `A defender throws himself in front of ${S}'s shot.`]), { pid: c.id });
     this.lastSide = O.side; b.vx = rnd(-3, 3); b.vy = rnd(-3, 3);
-    if (Math.random() < 0.22) { T.stats.corners++; this.ev('corner', c.side, 'Corner to ' + T.name); this.restart('corner', c.side, c.side === 0 ? L - 0.3 : 0.3, c.y < W / 2 ? 0.3 : W - 0.3); }
+    if (FM.random() < 0.22) { T.stats.corners++; this.ev('corner', c.side, 'Corner to ' + T.name); this.restart('corner', c.side, c.side === 0 ? L - 0.3 : 0.3, c.y < W / 2 ? 0.3 : W - 0.3); }
   }
 
   goal(c, dist) {
@@ -655,17 +663,17 @@ class Match {
       if (!opp.onPitch || opp.role === 'GK' || opp.tackleCD > 0) continue;
       const d = hyp(opp.x - c.x, opp.y - c.y);
       if (d > 1.9) continue;
-      if (Math.random() > dt * 0.11 * (0.75 + 0.25 * tac.press)) continue;
+      if (FM.random() > dt * 0.11 * (0.75 + 0.25 * tac.press)) continue;
       opp.tackleCD = 1.0;
       const pS = clamp(0.30 + (opp.def - c.dri) * 0.006 + (opp.stam - c.stam) * 0.001, 0.12, 0.62);
       const pF = 0.11 + 0.015 * tac.press - 0.0005 * (opp.def - 60);
-      const r = Math.random();
+      const r = FM.random();
       if (r < pS) {
         opp.st.tackles++; O.stats.tackles++; this.dbg.tkW++;
-        if (Math.random() < 0.006) this.injure(c);
-        if (Math.random() < 0.72) { this.possess(opp); }
+        if (FM.random() < 0.006) this.injure(c);
+        if (FM.random() < 0.72) { this.possess(opp); }
         else { const b = this.ball; b.owner = null; b.vx = rnd(-4, 4); b.vy = rnd(-4, 4); this.lastSide = opp.side; this.possSide = opp.side; opp.noTouch = this.t + 0.3; }
-        if (Math.random() < 0.08) this.ev('tackle', opp.side, `${surname(opp.name)} wins the ball from ${surname(c.name)}.`);
+        if (FM.random() < 0.08) this.ev('tackle', opp.side, `${surname(opp.name)} wins the ball from ${surname(c.name)}.`);
         return;
       } else if (r < pS + pF) { this.foul(opp, c); return; }
     }
@@ -675,9 +683,9 @@ class Match {
     const DT_ = this.teams[def.side], AT = this.teams[att.side];
     const inBox = (att.side === 0 ? att.x > L - 16.5 : att.x < 16.5) && Math.abs(att.y - W / 2) < 20.15;
     // attackers spend a lot of time in the box, but referees only give a penalty for a small share of contacts there
-    if (inBox && Math.random() > PEN_AWARD) { def.tackleCD = 1.5; return; }
+    if (inBox && FM.random() > PEN_AWARD) { def.tackleCD = 1.5; return; }
     def.st.fouls++; DT_.stats.fouls++;
-    const r = Math.random(); let card = null;
+    const r = FM.random(); let card = null;
     if (r < 0.002) card = 'red'; else if (r < 0.002 + (inBox ? 0.14 : 0.09)) card = 'yellow';
     if (card === 'yellow') { def.yc++; DT_.stats.yellow++; if (def.yc >= 2) { card = 'red2'; } }
     this.ev('foul', def.side, `Foul by ${surname(def.name)} on ${surname(att.name)}` + (inBox ? ' in the box!' : '.'), { pid: def.id });
@@ -688,7 +696,7 @@ class Match {
       if (DT_.isUser) this.alerts.push({ type: 'red', ep: def });
       if (def.role === 'GK') this.replaceKeeper(DT_, def);
     }
-    if (Math.random() < 0.01) this.injure(att);
+    if (FM.random() < 0.01) this.injure(att);
     if (inBox) this.penalty(att.side, att); else this.restart('free', att.side, att.x, att.y, att);
   }
 
@@ -711,10 +719,10 @@ class Match {
     this.onResume = () => {
       this.penPending = false;
       const gkv = gk ? gk.gk : 35;
-      const pg = clamp(0.76 * (0.9 + taker.sho / 500) / Math.pow(gkv / 70, 0.3), 0.55, 0.9);
-      const r = Math.random();
+      const pg = clamp(0.76 * (0.9 + taker.sho / 500) / pow(gkv / 70, 0.3), 0.55, 0.9);
+      const r = FM.random();
       const outcome = r < pg ? 'goal' : r < pg + (1 - pg) * 0.7 ? 'saved' : 'miss';
-      const ty = W / 2 + (Math.random() < 0.5 ? -1 : 1) * (outcome === 'miss' ? rnd(4.2, 7) : rnd(0.8, 3.2));
+      const ty = W / 2 + (FM.random() < 0.5 ? -1 : 1) * (outcome === 'miss' ? rnd(4.2, 7) : rnd(0.8, 3.2));
       taker.st.shots++; T.stats.shots++;
       if (outcome !== 'miss') { taker.st.sot++; T.stats.sot++; }
       this.lastShot = { ep: taker, dG: 11 };
@@ -840,6 +848,11 @@ class Match {
   }
 }
 
+// everything called from outside that can draw a random number runs on the match's own source
+for (const k of ['step', 'startSecondHalf', 'substitute', 'setFormation', 'resolveMoment']) {
+  const f = Match.prototype[k];
+  Match.prototype[k] = function (a, b, c) { const old = FM.useRng(this); try { return f.call(this, a, b, c); } finally { FM.useRng(old); } };
+}
 FM.Match = Match;
 FM.PITCH = { L, W, DT };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

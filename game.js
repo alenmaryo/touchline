@@ -4,6 +4,25 @@ const FM = G.FM;
 const { clamp, rnd, rint, pick, randn, FORMATIONS, compat, calcOvr, calcValue, calcWage, POS_ORDER } = FM;
 const ROUNDS = 22;
 FM.ROUNDS = ROUNDS;
+const roundsOf = S => (S.fixtures && S.fixtures.length) || ROUNDS;
+FM.rounds = roundsOf;
+
+// ---------- managers ----------
+// A career has one human (S.user). A league with friends has S.mgrs: one entry per human club, each with its own board,
+// ledger, inbox and news. The fields below always describe S.user; asManager swaps another manager in while fn runs.
+const MGR = ['manager', 'board', 'cashHist', 'ledger', 'inbox', 'history', 'news', 'seasonSummary'];
+const mgrOf = (S, tid) => S.mgrs && S.mgrs.find(m => m.tid === tid);
+const isHuman = (S, tid) => S.mgrs ? !!mgrOf(S, tid) : tid === S.user;
+const humansOf = S => S.mgrs ? S.mgrs.map(m => m.tid) : [S.user];
+FM.isHuman = isHuman; FM.humansOf = humansOf;
+FM.commitManager = S => { const m = mgrOf(S, S.user); if (m) for (const k of MGR) m[k] = S[k]; };
+function swapManager(S, tid) { if (S.user === tid) return; const m = mgrOf(S, tid); if (!m) throw new Error('no manager ' + tid); FM.commitManager(S); for (const k of MGR) S[k] = m[k]; S.user = tid; }
+FM.asManager = function (S, tid, fn) { const old = S.user; swapManager(S, tid); try { return fn(); } finally { swapManager(S, old); } };
+const eachManager = (S, fn) => humansOf(S).forEach(tid => FM.asManager(S, tid, () => fn(S.teams[tid])));
+FM.addManager = function (S, tid, name) {
+  S.mgrs.push({ tid, manager: name, board: 60, cashHist: [], ledger: [], inbox: [], history: [], news: [], seasonSummary: null });
+  FM.asManager(S, tid, () => { FM.fixLineup(S, S.teams[tid]); addNews(S, 'Welcome to ' + S.teams[tid].name + '. The board expects ' + expectation(S, tid).toLowerCase() + '.'); });
+};
 
 const NUM_PREF = { GK: [1, 13, 25], CB: [4, 5, 15, 6, 24], LB: [3, 14, 23], RB: [2, 12, 22], DM: [6, 16, 18, 24], CM: [8, 10, 17, 20], AM: [10, 21, 8], LW: [11, 19, 7], RW: [7, 20, 17], ST: [9, 22, 18, 23] };
 const SQUAD_PLAN = [['GK', 2], ['CB', 4], ['LB', 2], ['RB', 2], ['DM', 2], ['CM', 3], ['AM', 2], ['LW', 1], ['RW', 1], ['ST', 3]];
@@ -66,11 +85,18 @@ function removeFromTeam(S, team, p) {
 // ---------- world ----------
 const ECON_SHIFT = 17;
 function setEcon(S) { FM.econShift = S.realPlayers ? ECON_SHIFT : 0; if (S.realPlayers && S.econ !== 2) { for (const p of Object.values(S.players)) { p.value = calcValue(p); p.wage = calcWage(p); delete p.paid; } S.econ = 2; } }
+// opts: usePool; for leagues with friends also seed, clubs (indexes into FM.TEAMS), legs (1 or 2), equal (same strength for all)
 FM.makeWorld = function (userTid, manager, opts) {
   const pool = opts && opts.usePool && FM.pool ? FM.poolDraft(FM.TEAMS, SQUAD_PLAN) : null;
   FM.econShift = pool ? ECON_SHIFT : 0;
-  const S = { v: 1, season: 1, round: 0, phase: 'season', user: userTid, manager: manager || 'Manager', nextPid: 1, nextBid: 1, players: {}, teams: [], fixtures: [], reports: {}, news: [], inbox: [], board: 60, cashHist: [], ledger: [], history: [], lastRound: [], seasonSummary: null, realPlayers: !!pool, econ: pool ? 2 : undefined };
-  FM.TEAMS.forEach((d, i) => {
+  const seed = opts && opts.seed != null ? opts.seed | 0 : FM.newSeed();
+  const S = { v: 2, seed, rng: seed, season: 1, round: 0, phase: 'season', user: userTid, manager: manager || 'Manager', nextPid: 1, nextBid: 1, players: {}, teams: [], fixtures: [], reports: {}, news: [], inbox: [], board: 60, cashHist: [], ledger: [], history: [], lastRound: [], seasonSummary: null, realPlayers: !!pool, econ: pool ? 2 : undefined };
+  return FM.withRng(S, () => fillWorld(S, userTid, pool, opts || {}));
+};
+function fillWorld(S, userTid, pool, opts) {
+  const clubs = (opts.clubs || FM.TEAMS.map((_, i) => i)).map(i => opts.equal ? Object.assign({}, FM.TEAMS[i], { rep: 6, q: 68 }) : FM.TEAMS[i]);
+  if (opts.legs === 1) S.legs = 1;
+  clubs.forEach((d, i) => {
     const T = { id: i, name: d.name, short: d.short, c1: d.c1, c2: d.c2, rep: d.rep, q: d.q, cash: Math.round((6 + d.rep * 2.2) * 10) / 10,
       formation: pick(['4-4-2', '4-3-3', '4-2-3-1', '4-4-2', '4-3-3']), tactics: { mentality: 0, tempo: 0, press: 1, width: 0 },
       squad: [], lineup: [], listed: [], training: 'balanced', intensity: 'normal', coach: 1, academy: 0, style: { press: pick([0, 1, 1, 2]), tempo: pick([-1, 0, 0, 1]), width: pick([-1, 0, 0, 1]) } };
@@ -94,15 +120,15 @@ FM.makeWorld = function (userTid, manager, opts) {
     const p = makePlayer(S, pos, rint(46, 56), rint(17, 19), 12); p.pot = Math.max(p.pot, rint(70, 82)); p.value = calcValue(p); p.wage = calcWage(p); S.players[p.id] = p;
   }
   S.teams.forEach(T => { T.lineup = FM.autoPick(S, T, T.formation).ids; });
-  S.fixtures = makeFixtures(S.teams.length);
+  S.fixtures = makeFixtures(S.teams.length, S.legs);
   setExpectations(S);
   addNews(S, 'Welcome to ' + S.teams[userTid].name + '. The board expects ' + expectation(S, userTid).toLowerCase() + '.');
   return S;
-};
+}
 FM.newGame = function (userTid, manager, opts) { FM.S = FM.makeWorld(userTid, manager, opts); return FM.S; };
 
-function makeFixtures(n) {
-  const ids = [...Array(n).keys()]; for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+function makeFixtures(n, legs) {
+  const ids = [...Array(n).keys()]; for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(FM.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
   const rounds = [];
   for (let r = 0; r < n - 1; r++) {
     const ms = [];
@@ -114,6 +140,7 @@ function makeFixtures(n) {
     rounds.push(ms);
     ids.splice(1, 0, ids.pop());
   }
+  if (legs === 1) return rounds;
   const second = rounds.map(ms => ms.map(m => ({ h: m.a, a: m.h, done: false, hg: 0, ag: 0, sc: [] })));
   return rounds.concat(second);
 }
@@ -125,7 +152,7 @@ const liveRank = (S, tid) => S.teams.map(t => ({ id: t.id, s: FM.teamStr(S, t) }
 function setExpectations(S) { S.expRank = {}; for (const t of S.teams) S.expRank[t.id] = liveRank(S, t.id); }
 FM.setExpectations = setExpectations;
 function expectation(S, tid) {
-  const rank = FM.expectedRank(S, tid);
+  const rank = Math.ceil(FM.expectedRank(S, tid) * 12 / S.teams.length); // thresholds are written for a 12-club league
   return rank <= 2 ? 'Title challenge' : rank <= 4 ? 'Top-four finish' : rank <= 8 ? 'Mid-table finish' : 'Avoid the bottom places';
 }
 FM.expectation = expectation;
@@ -136,6 +163,7 @@ function addNews(S, text, type) {
   if (S.news.length > 40) S.news.length = 40;
 }
 FM.addNews = addNews;
+const shout = (S, text, type) => eachManager(S, () => addNews(S, text, type)); // news every human should see
 
 // ---------- squad helpers ----------
 FM.avail = p => p.inj <= 0 && p.susp <= 0;
@@ -228,7 +256,7 @@ FM.scorers = function (S, key) {
 };
 
 FM.nextFixture = function (S) {
-  if (S.round >= ROUNDS) return null;
+  if (S.round >= roundsOf(S)) return null;
   const ms = S.fixtures[S.round];
   const idx = ms.findIndex(m => m.h === S.user || m.a === S.user);
   return { round: S.round, idx, m: ms[idx] };
@@ -264,22 +292,31 @@ FM.kitColors = function (S, hT, aT) {
   return [hT.c1, ac];
 };
 
-FM.prepareUserMatch = function (S) {
-  const nf = FM.nextFixture(S);
-  const m = nf.m, hT = S.teams[m.h], aT = S.teams[m.a];
-  const user = S.teams[S.user], opp = user === hT ? aT : hT;
-  const fixed = FM.fixLineup(S, user);
-  if (fixed) addNews(S, `${fixed} unavailable player${fixed > 1 ? 's were' : ' was'} replaced in your XI.`, 'warn');
-  aiSetup(S, opp, user);
-  const hd = teamData(S, hT, hT === user), ad = teamData(S, aT, aT === user);
+FM.matchSeed = (S, m, round) => FM.hash(S.seed, S.season, round, m.h, m.a);
+FM.reportKey = (S, round, m) => S.season + ':' + round + (S.mgrs ? ':' + m.h : '');
+// Line-ups and match data for one fixture. `playing(tid)` says which clubs are run by a human in this match.
+FM.prepareSides = function (S, m, round, playing) {
+  const hT = S.teams[m.h], aT = S.teams[m.a];
+  for (const T of [hT, aT]) if (isHuman(S, T.id)) {
+    const fixed = FM.fixLineup(S, T);
+    if (fixed) FM.asManager(S, T.id, () => addNews(S, `${fixed} unavailable player${fixed > 1 ? 's were' : ' was'} replaced in your XI.`, 'warn'));
+  }
+  if (!isHuman(S, hT.id)) aiSetup(S, hT, aT);
+  if (!isHuman(S, aT.id)) aiSetup(S, aT, hT);
+  const hd = teamData(S, hT, playing(hT.id)), ad = teamData(S, aT, playing(aT.id));
   const [hc, ac] = FM.kitColors(S, hT, aT);
   hd.color = hc; ad.color = ac;
-  const match = new FM.Match(hd, ad);
-  return { match, round: nf.round, idx: nf.idx, fixture: m, hT, aT, userSide: hT === user ? 0 : 1 };
+  return { hd, ad, seed: FM.matchSeed(S, m, round), hT, aT, round, fixture: m };
+};
+FM.prepareUserMatch = function (S) {
+  const nf = FM.nextFixture(S), prep = FM.prepareSides(S, nf.m, nf.round, tid => tid === S.user);
+  prep.match = new FM.Match(prep.hd, prep.ad, { seed: prep.seed });
+  prep.idx = nf.idx; prep.userSide = nf.m.h === S.user ? 0 : 1;
+  return prep;
 };
 
 // ---------- applying results ----------
-function injuryLength() { const r = Math.random(); return r < 0.6 ? rint(1, 2) : r < 0.88 ? rint(3, 5) : r < 0.98 ? rint(6, 9) : rint(10, 16); }
+function injuryLength() { const r = FM.random(); return r < 0.6 ? rint(1, 2) : r < 0.88 ? rint(3, 5) : r < 0.98 ? rint(6, 9) : rint(10, 16); }
 
 // beating a stronger side earns a bonus, losing to a weaker one costs; a draw counts half either way
 FM.oppAdj = (qDiff, mine, theirs) => { const d = clamp(qDiff / 40, -0.3, 0.3); return mine > theirs ? Math.max(0, d) : mine < theirs ? Math.min(0, d) : d * 0.5; };
@@ -290,7 +327,7 @@ function applyPlayerLine(S, p, line) {
   p.form = Math.round(p.formHist.reduce((a, b) => a + b, 0) / p.formHist.length * 10) / 10;
   p.fit = clamp(Math.round(Math.min(line.stam, p.fit) - 3 * line.mins / 90), 20, 100);
   if (line.injured) p.inj = injuryLength();
-  if (line.red) p.susp = Math.max(p.susp, Math.random() < 0.15 ? 2 : 1);
+  if (line.red) p.susp = Math.max(p.susp, FM.random() < 0.15 ? 2 : 1);
   if (line.yc) { p.ycAcc += line.yc; if (p.ycAcc >= 5) { p.ycAcc = 0; p.susp = Math.max(p.susp, 1); } }
 }
 
@@ -299,7 +336,7 @@ FM.applyUserResult = function (S, prep, res) {
   m.done = true; m.hg = res.score[0]; m.ag = res.score[1];
   m.sc = res.goals.map(g => ({ pid: g.pid, aid: g.aid, min: g.clock, side: g.side }));
   m.rep = true;
-  S.reports[S.season + ':' + prep.round] = { score: res.score, events: res.events.filter(e => e.type !== 'tackle' && e.type !== 'ko'), stats: res.stats, players: res.players, h: prep.hT.id, a: prep.aT.id };
+  S.reports[FM.reportKey(S, prep.round, m)] = { score: res.score, events: res.events.filter(e => e.type !== 'tackle' && e.type !== 'ko'), stats: res.stats, players: res.players, h: prep.hT.id, a: prep.aT.id };
   const str = {}; for (const T of [prep.hT, prep.aT]) str[T.id] = FM.teamStr(S, T);
   for (const line of res.players) {
     const p = S.players[line.id]; if (!p) continue;
@@ -326,11 +363,11 @@ function quickRatings(S, T) {
   return { att: a / aw, def: d / dw };
 }
 
-function poisson(l) { let L = Math.exp(-l), k = 0, p = 1; do { k++; p *= Math.random(); } while (p > L); return k - 1; }
+function poisson(l) { let L = FM.math.exp(-l), k = 0, p = 1; do { k++; p *= FM.random(); } while (p > L); return k - 1; }
 
 function pickWeighted(arr, wf) {
   let tot = 0; const ws = arr.map(x => { const w = Math.max(0.01, wf(x)); tot += w; return w; });
-  let r = Math.random() * tot;
+  let r = FM.random() * tot;
   for (let i = 0; i < arr.length; i++) { r -= ws[i]; if (r <= 0) return arr[i]; }
   return arr[arr.length - 1];
 }
@@ -340,8 +377,8 @@ FM.quickSim = function (S, m) {
   const rh = quickRatings(S, hT), ra = quickRatings(S, aT);
   const mh = hT.tactics.mentality, ma = aT.tactics.mentality;
   const K = 45, B = 1.3;
-  let lh = B * Math.exp((rh.att - ra.def) / K) * 1.1 * (1 + 0.08 * mh - 0.05 * ma);
-  let la = B * Math.exp((ra.att - rh.def) / K) * 0.92 * (1 + 0.08 * ma - 0.05 * mh);
+  let lh = B * FM.math.exp((rh.att - ra.def) / K) * 1.1 * (1 + 0.08 * mh - 0.05 * ma);
+  let la = B * FM.math.exp((ra.att - rh.def) / K) * 0.92 * (1 + 0.08 * ma - 0.05 * mh);
   const hg = Math.min(8, poisson(lh)), ag = Math.min(8, poisson(la));
   m.done = true; m.hg = hg; m.ag = ag; m.sc = [];
   const sh = FM.teamStr(S, hT), sa = FM.teamStr(S, aT);
@@ -351,9 +388,9 @@ FM.quickSim = function (S, m) {
     const slots = FORMATIONS[T.formation];
     const xi = T.lineup.map((id, i) => ({ p: S.players[id], role: slots[i][0] })).filter(x => x.p);
     for (let g = 0; g < n; g++) {
-      const sc = pickWeighted(xi, x => SW[x.role] * Math.pow(x.p.sho / 60, 2));
+      const sc = pickWeighted(xi, x => SW[x.role] * FM.math.pow(x.p.sho / 60, 2));
       let as = null;
-      if (Math.random() < 0.7) as = pickWeighted(xi.filter(x => x !== sc), x => AWt[x.role] * Math.pow(x.p.pas / 60, 2));
+      if (FM.random() < 0.7) as = pickWeighted(xi.filter(x => x !== sc), x => AWt[x.role] * FM.math.pow(x.p.pas / 60, 2));
       m.sc.push({ pid: sc.p.id, aid: as ? as.p.id : null, min: rint(1, 90) + '', side });
       sc.p.stats.goals++; if (as) as.p.stats.assists++;
     }
@@ -371,9 +408,9 @@ FM.quickSim = function (S, m) {
       p.stats.rsum += rt; p.formHist.push(rt); if (p.formHist.length > 5) p.formHist.shift();
       p.form = Math.round(p.formHist.reduce((a, b) => a + b, 0) / p.formHist.length * 10) / 10;
       p.fit = clamp(Math.round(p.fit - rnd(20, 34) * (1.1 - p.phy / 200)), 20, 100);
-      if (Math.random() < 0.006) p.inj = injuryLength();
-      if (Math.random() < 0.012) { p.stats.yc++; p.ycAcc++; if (p.ycAcc >= 5) { p.ycAcc = 0; p.susp = 1; } }
-      if (Math.random() < 0.001) { p.susp = 1; p.stats.rc++; }
+      if (FM.random() < 0.006) p.inj = injuryLength();
+      if (FM.random() < 0.012) { p.stats.yc++; p.ycAcc++; if (p.ycAcc >= 5) { p.ycAcc = 0; p.susp = 1; } }
+      if (FM.random() < 0.001) { p.susp = 1; p.stats.rc++; }
     }
   }
   m.sc.sort((a, b) => parseInt(a.min) - parseInt(b.min));
@@ -391,67 +428,60 @@ function ledger(S, label, amt) {
 }
 
 // ---------- matchday ----------
-FM.finishMatchday = function (S, prep, res) {
-  const rnd_ = S.round;
-  const ms = S.fixtures[rnd_];
+FM.finishMatchday = (S, prep, res) => FM.finishRound(S, [{ prep, res }]);
+// played: the fixtures that ran in the match engine, one per human match. All others are simulated here.
+FM.finishRound = function (S, played) {
+  const ms = S.fixtures[S.round], live = new Set(played.map(x => x.prep.fixture));
   // 1. AI line-ups are picked while this round's injuries/suspensions still count
   for (const m of ms) {
-    if (m === prep.fixture) continue;
+    if (live.has(m)) continue;
     aiSetup(S, S.teams[m.h], S.teams[m.a]); aiSetup(S, S.teams[m.a], S.teams[m.h]);
   }
   // 2. tick injuries/suspensions (before new ones are applied)
   for (const p of Object.values(S.players)) { if (p.inj > 0) p.inj--; if (p.susp > 0) p.susp--; }
-  // 3. user result, then the other matches
-  FM.applyUserResult(S, prep, res);
-  const user = S.teams[S.user];
-  for (const m of ms) {
-    if (m === prep.fixture) continue;
-    FM.quickSim(S, m);
-  }
-  S.lastRound = ms.map(m => ({ h: m.h, a: m.a, hg: m.hg, ag: m.ag, user: m === prep.fixture }));
+  // 3. played results, then the other matches
+  for (const x of played) FM.applyUserResult(S, x.prep, x.res);
+  for (const m of ms) if (!live.has(m)) FM.quickSim(S, m);
+  S.lastRound = ms.map(m => ({ h: m.h, a: m.a, hg: m.hg, ag: m.ag }));
   // 4. recovery
-  const fitBoost = (user.training === 'fitness' ? 6 : 0) + (INTENSITY[user.intensity || 'normal'] || INTENSITY.normal).fit;
-  for (const p of Object.values(S.players)) {
-    const b = p.tid === S.user ? fitBoost : 0;
-    p.fit = Math.min(100, Math.round(p.fit + 24 + 0.2 * (100 - p.fit) + b));
+  const boost = {};
+  for (const tid of humansOf(S)) { const T = S.teams[tid]; boost[tid] = (T.training === 'fitness' ? 6 : 0) + (INTENSITY[T.intensity || 'normal'] || INTENSITY.normal).fit; }
+  for (const p of Object.values(S.players)) p.fit = Math.min(100, Math.round(p.fit + 24 + 0.2 * (100 - p.fit) + (boost[p.tid] || 0)));
+  // 5-8. money, training, board and news of every human club
+  eachManager(S, user => { const x = played.find(x => x.prep.fixture.h === user.id || x.prep.fixture.a === user.id); if (x) managerWeek(S, user, x.prep.fixture, x.res); });
+  // 9. computer clubs run the same books as you: sponsors, home gate, wages
+  for (const m of ms) for (const tid of [m.h, m.a]) {
+    if (isHuman(S, tid)) continue; const t = S.teams[tid], inc = FM.income(S, t);
+    t.cash = Math.round((t.cash + inc.sponsor + (m.h === tid ? inc.gate : 0) - FM.wageBill(S, t)) * 100) / 100;
   }
-  // 5. finance
-  const inc = FM.income(S, user), wages = FM.wageBill(S, user);
-  const home = prep.fixture.h === S.user;
+  // 9b. winter transfer window at the halfway point
+  if (S.round === Math.floor(roundsOf(S) / 2) - 1) aiTransfers(S, 1);
+  // 10. bids
+  if (!S.noTransfers) eachManager(S, () => genBids(S));
+  S.round++;
+  if (S.round >= roundsOf(S)) eachManager(S, () => endSeasonSummary(S));
+  else if (!S.mgrs && S.board <= 0 && S.round >= 6) S.phase = 'sacked';
+  else eachManager(S, () => { if (S.board < 22) addNews(S, 'The board is losing patience with results.', 'bad'); });
+  FM.save();
+};
+function managerWeek(S, user, fx, res) {
+  const inc = FM.income(S, user), wages = FM.wageBill(S, user), home = fx.h === user.id;
   const staff = FM.trainInfo(user).staff;
   let net = inc.sponsor - wages - staff; ledger(S, 'Sponsors', inc.sponsor); ledger(S, 'Wages', -wages); if (staff > 0) ledger(S, 'Coaches and academy', -staff);
   if (home) { net += inc.gate; ledger(S, 'Gate receipts', inc.gate); }
   user.cash = Math.round((user.cash + net) * 100) / 100;
   S.cashHist.push(user.cash);
-  // 6. training
   trainUser(S, user);
-  // 7. board
-  const my = prep.fixture.h === S.user ? [prep.fixture.hg, prep.fixture.ag] : [prep.fixture.ag, prep.fixture.hg];
-  const opp = S.teams[prep.fixture.h === S.user ? prep.fixture.a : prep.fixture.h];
-  const expct = 1 / (1 + Math.exp(-((FM.teamStr(S, user) - FM.teamStr(S, opp)) + (home ? 2 : -2)) / 6));
+  const my = home ? [fx.hg, fx.ag] : [fx.ag, fx.hg], opp = S.teams[home ? fx.a : fx.h];
+  const expct = 1 / (1 + FM.math.exp(-((FM.teamStr(S, user) - FM.teamStr(S, opp)) + (home ? 2 : -2)) / 6));
   const val = my[0] > my[1] ? 1 : my[0] === my[1] ? 0.5 : 0;
   S.board = clamp(S.board + (val - expct) * 4, 0, 100);
-  // 8. injuries / suspensions news
   for (const id of user.squad) {
     const p = S.players[id];
     if (p.inj > 0 && res.players.some(l => l.id === id && l.injured)) addNews(S, `${p.name} is injured and will miss ${p.inj} match${p.inj > 1 ? 'es' : ''}.`, 'bad');
     if (p.susp > 0 && res.players.some(l => l.id === id && l.red)) addNews(S, `${p.name} is suspended for ${p.susp} match${p.susp > 1 ? 'es' : ''}.`, 'bad');
   }
-  // 9. computer clubs run the same books as you: sponsors, home gate, wages
-  for (const m of ms) for (const tid of [m.h, m.a]) {
-    if (tid === S.user) continue; const t = S.teams[tid], inc = FM.income(S, t);
-    t.cash = Math.round((t.cash + inc.sponsor + (m.h === tid ? inc.gate : 0) - FM.wageBill(S, t)) * 100) / 100;
-  }
-  // 9b. winter transfer window at the halfway point
-  if (S.round === Math.floor(ROUNDS / 2) - 1) aiTransfers(S, 1);
-  // 10. bids
-  genBids(S);
-  S.round++;
-  if (S.round >= ROUNDS) endSeasonSummary(S);
-  else if (S.board <= 0 && S.round >= 6) S.phase = 'sacked';
-  else if (S.board < 22) addNews(S, 'The board is losing patience with results.', 'bad');
-  FM.save();
-};
+}
 
 // ---------- training ----------
 const INTENSITY = {
@@ -495,13 +525,13 @@ function trainUser(S, T) {
   const focus = { attacking: ['sho', 'dri', 'pac'], defending: ['def', 'phy'], passing: ['pas', 'dri'], balanced: ['pac', 'sho', 'pas', 'dri', 'def', 'phy'], fitness: ['phy', 'pac'] }[T.training] || [];
   for (const id of T.squad) {
     const p = S.players[id];
-    if (it.inj && p.inj <= 0 && Math.random() < it.inj) { p.inj = rint(1, 3); addNews(S, `${p.name} picked up a knock in training (${p.inj} match${p.inj > 1 ? 'es' : ''}).`, 'warn'); continue; }
+    if (it.inj && p.inj <= 0 && FM.random() < it.inj) { p.inj = rint(1, 3); addNews(S, `${p.name} picked up a knock in training (${p.inj} match${p.inj > 1 ? 'es' : ''}).`, 'warn'); continue; }
     if (p.age > 29 || p.ovr >= p.pot) continue;
     const base = p.age <= 21 ? 0.10 : p.age <= 24 ? 0.07 : 0.035;
     let ch = base * (T.training === 'balanced' ? 0.7 : 1) * it.gain * info.coachMul;
     const own = p.focus && (p.pos === 'GK' ? ['gk', 'phy'] : FM.ATTRS).includes(p.focus);
     if (own) ch *= 1.6;
-    if (Math.random() < Math.min(ch, 0.4)) {
+    if (FM.random() < Math.min(ch, 0.4)) {
       const keys = own ? [p.focus] : p.pos === 'GK' ? ['gk'] : focus;
       const k = pick(keys); if (p[k] >= 95) continue;
       p[k]++; const old = p.ovr; refreshPlayer(p);
@@ -524,7 +554,7 @@ function endSeasonSummary(S) {
   const rated = Object.values(S.players).filter(p => p.tid >= 0 && p.stats.apps >= 8).sort((a, b) => b.stats.rsum / b.stats.apps - a.stats.rsum / a.stats.apps)[0];
   S.seasonSummary = { season: S.season, table: tab, pos, prize, exp, delta, champion: tab[0].id, topScorer: top ? { id: top.id, name: top.name, goals: top.stats.goals, tid: top.tid } : null, best: rated ? { id: rated.id, name: rated.name, avg: Math.round(rated.stats.rsum / rated.stats.apps * 100) / 100, tid: rated.tid } : null };
   S.history.push({ season: S.season, pos, pts: tab.find(r => r.id === S.user).pts, champion: S.teams[tab[0].id].name });
-  S.phase = S.board < 12 ? 'sacked' : 'seasonEnd';
+  S.phase = S.board < 12 && !S.mgrs ? 'sacked' : 'seasonEnd';
 }
 
 FM.startNextSeason = function (S) {
@@ -536,7 +566,7 @@ FM.startNextSeason = function (S) {
     const keys = p.pos === 'GK' ? ['gk', 'phy'] : FM.ATTRS;
     for (const k of keys) {
       let d = 0;
-      if (young) d = Math.random() < 0.7 ? rint(0, 3) : 0;
+      if (young) d = FM.random() < 0.7 ? rint(0, 3) : 0;
       else if (p.age <= 29) d = rint(-1, 1);
       else d = -rint(0, k === 'pac' || k === 'dri' ? 3 : 2);
       if (young && p.ovr >= p.pot) d = Math.min(d, 0);
@@ -549,10 +579,10 @@ FM.startNextSeason = function (S) {
     p.askMult = rnd(1, 1.12);
   }
   // academy: the user's youngest players can raise their ceiling
-  { const U = S.teams[S.user], ac = (U && U.academy) || 0; if (ac) for (const id of U.squad) { const p = S.players[id]; if (p && p.age <= 21 && Math.random() < 0.22 * ac) { const up = rint(1, 2); p.pot = Math.min(96, p.pot + up); addNews(S, `${p.name}'s potential rose by ${up} thanks to your academy.`, 'good'); } } }
+  eachManager(S, U => { const ac = (U && U.academy) || 0; if (ac) for (const id of U.squad) { const p = S.players[id]; if (p && p.age <= 21 && FM.random() < 0.22 * ac) { const up = rint(1, 2); p.pot = Math.min(96, p.pot + up); addNews(S, `${p.name}'s potential rose by ${up} thanks to your academy.`, 'good'); } } });
   // retirements
   for (const p of all) {
-    if (p.age >= 35 && Math.random() < (p.age - 33) * 0.22 || p.age >= 39) {
+    if (p.age >= 35 && FM.random() < (p.age - 33) * 0.22 || p.age >= 39) {
       const T = S.teams[p.tid]; if (T) removeFromTeam(S, T, p);
       delete S.players[p.id];
     }
@@ -567,17 +597,16 @@ FM.startNextSeason = function (S) {
   for (const T of S.teams) fillSquad(S, T);
   S._aiMoved = new Set(); aiTransfers(S, 2);
   for (const k of Object.keys(S.reports)) if (!k.startsWith((S.season + 1) + ':')) delete S.reports[k];
-  S.inbox = [];
-  S.season++; S.round = 0; S.phase = 'season'; S.fixtures = makeFixtures(S.teams.length); S.lastRound = []; S.seasonSummary = null;
-  const user = S.teams[S.user];
+  eachManager(S, () => { S.inbox = []; });
+  S.season++; S.round = 0; S.phase = 'season'; S.fixtures = makeFixtures(S.teams.length, S.legs); S.lastRound = []; eachManager(S, () => { S.seasonSummary = null; });
   // a club sitting on far more money than it needs spends a share of it on facilities and staff
-  for (const t of S.teams) if (t.id !== S.user) { const cap = 25 + t.rep * 6; if (t.cash > cap) t.cash = Math.round((cap + (t.cash - cap) * 0.5) * 100) / 100; }
-  for (const t of S.teams) if (t.id !== S.user) { const pos = prevTable.findIndex(r => r.id === t.id) + 1, prize = pos ? 1 + (S.teams.length - pos) * 0.85 : 0; t.cash = Math.round((t.cash + 3 + t.rep * 0.5 + prize) * 100) / 100; }
-  const tv = Math.round((3 + user.rep * 0.5) * 10) / 10; user.cash = Math.round((user.cash + tv) * 100) / 100; ledger(S, 'TV revenue', tv);
-  for (const T of S.teams) { if (T.id !== S.user) { FM.setFormation(S, T, T.formation); T.lineup = FM.autoPick(S, T, T.formation).ids; } }
-  FM.fixLineup(S, user);
+  for (const t of S.teams) if (!isHuman(S, t.id)) { const cap = 25 + t.rep * 6; if (t.cash > cap) t.cash = Math.round((cap + (t.cash - cap) * 0.5) * 100) / 100; }
+  for (const t of S.teams) if (!isHuman(S, t.id)) { const pos = prevTable.findIndex(r => r.id === t.id) + 1, prize = pos ? 1 + (S.teams.length - pos) * 0.85 : 0; t.cash = Math.round((t.cash + 3 + t.rep * 0.5 + prize) * 100) / 100; }
+  eachManager(S, user => { const tv = Math.round((3 + user.rep * 0.5) * 10) / 10; user.cash = Math.round((user.cash + tv) * 100) / 100; ledger(S, 'TV revenue', tv); });
+  for (const T of S.teams) { if (!isHuman(S, T.id)) { FM.setFormation(S, T, T.formation); T.lineup = FM.autoPick(S, T, T.formation).ids; } }
+  humansOf(S).forEach(tid => FM.fixLineup(S, S.teams[tid]));
   setExpectations(S);
-  addNews(S, `Season ${S.season} begins. The board expects ${expectation(S, S.user).toLowerCase()}.`);
+  eachManager(S, user => addNews(S, `Season ${S.season} begins. The board expects ${expectation(S, user.id).toLowerCase()}.`));
   FM.save();
 };
 
@@ -599,7 +628,7 @@ function fillSquad(S, T) {
 }
 
 FM.newJob = function (S, tid) {
-  S.user = tid; S.board = 45; S.phase = S.round >= ROUNDS ? 'seasonEnd' : 'season'; S.inbox = [];
+  S.user = tid; S.board = 45; S.phase = S.round >= roundsOf(S) ? 'seasonEnd' : 'season'; S.inbox = [];
   const T = S.teams[tid];
   if (S.phase === 'seasonEnd') { FM.startNextSeason(S); }
   addNews(S, 'You are the new manager of ' + T.name + '.');
@@ -611,7 +640,8 @@ FM.newJob = function (S, tid) {
 // and still afford the wages. Your players are never taken this way (clubs bid for them through your inbox).
 function aiTransfers(S, maxBuys) {
   const done = [];
-  const order = S.teams.filter(t => t.id !== S.user).sort(() => Math.random() - 0.5);
+  const order = S.teams.filter(t => !isHuman(S, t.id));
+  for (let i = order.length - 1; i > 0; i--) { const j = rint(0, i); [order[i], order[j]] = [order[j], order[i]]; }
   for (let k = 0; k < maxBuys; k++) for (const T of order) {
     const slots = FORMATIONS[T.formation], xi = FM.autoPick(S, T, T.formation, true).ids;
     // starters from weakest to strongest; the first position where a clear upgrade is affordable gets it
@@ -623,7 +653,7 @@ function aiTransfers(S, maxBuys) {
     let best = null;
     for (const weak of spots) {
       for (const p of Object.values(S.players)) {
-        if (p.pos !== weak.role || p.tid === S.user || p.tid === T.id || p.age > 31 || !FM.avail(p) || p.ovr < weak.v + 3) continue;
+        if (p.pos !== weak.role || p.tid >= 0 && isHuman(S, p.tid) || p.tid === T.id || p.age > 31 || !FM.avail(p) || p.ovr < weak.v + 3) continue;
         if (S._aiMoved && S._aiMoved.has(p.id)) continue;
         const seller = p.tid >= 0 ? S.teams[p.tid] : null;
         if (seller && (seller.squad.length <= 18 || p.pos === 'GK' && seller.squad.filter(id => S.players[id].pos === 'GK').length <= 2)) continue;
@@ -646,8 +676,8 @@ function aiTransfers(S, maxBuys) {
     (S._aiMoved = S._aiMoved || new Set()).add(p.id);
     done.push({ p, T, seller, price });
   }
-  done.sort((a, b) => b.price - a.price).slice(0, 4).forEach(d => addNews(S, `${d.T.name} signed ${d.p.name} (${d.p.pos}, ${d.p.ovr})${d.seller ? ' from ' + d.seller.name : ''} for ${FM.fmtM(d.price)}.`, 'info'));
-  if (done.length > 4) addNews(S, `${done.length - 4} more transfers between other clubs.`, 'info');
+  done.sort((a, b) => b.price - a.price).slice(0, 4).forEach(d => shout(S, `${d.T.name} signed ${d.p.name} (${d.p.pos}, ${d.p.ovr})${d.seller ? ' from ' + d.seller.name : ''} for ${FM.fmtM(d.price)}.`, 'info'));
+  if (done.length > 4) shout(S, `${done.length - 4} more transfers between other clubs.`, 'info');
   return done.length;
 }
 FM.aiTransfers = aiTransfers;
@@ -699,6 +729,16 @@ FM.makeOffer = function (S, pid, amount) {
   const seller = p.tid >= 0 ? S.teams[p.tid] : null;
   if (p.tid === -1 && p.releasedBy === S.user && p.releasedSeason === S.season) return { ok: false, msg: 'You released ' + p.name + ' this season. He will not come back until next season.' };
   if (amount > user.cash + 1e-9) return { ok: false, msg: 'You cannot afford that offer.' };
+  if (seller && seller !== user && isHuman(S, seller.id)) {
+    // another human owns him: the offer goes to that manager's inbox and he decides
+    FM.asManager(S, seller.id, () => {
+      S.inbox = S.inbox.filter(b => !(b.pid === p.id && b.from === user.id));
+      S.inbox.push({ id: S.nextBid++, pid: p.id, from: user.id, amount, exp: S.round + 2, human: true });
+      addNews(S, `${user.name} offer ${FM.fmtM(amount)} for ${p.name}.`, 'info');
+    });
+    FM.save();
+    return { ok: true, msg: `Offer sent. ${seller.name} have until matchday ${Math.min(S.round + 2, roundsOf(S))} to answer.` };
+  }
   if (seller) {
     if (seller.squad.length <= 17) return { ok: false, msg: seller.name + ' will not sell: their squad is too thin.' };
     if (p.pos === 'GK' && seller.squad.filter(id => S.players[id].pos === 'GK').length <= 1) return { ok: false, msg: seller.name + ' need their goalkeeper.' };
@@ -730,13 +770,14 @@ function sellTo(S, p, tid, amount) {
   ledger(S, 'Sale: ' + p.name, amount);
   if (buyer) {
     buyer.cash = Math.round((buyer.cash - amount) * 100) / 100; addToTeam(S, buyer, p);
+    if (isHuman(S, buyer.id)) FM.asManager(S, buyer.id, () => { p.paid = amount; ledger(S, 'Signing: ' + p.name, -amount); addNews(S, `${user.name} accepted your offer. ${p.name} has signed for ${FM.fmtM(amount)}.`, 'good'); });
     // an oversized squad releases its weakest player, but never the man just bought and never its last two keepers
-    while (buyer.squad.length > 26) {
+    else while (buyer.squad.length > 26) {
       const gks = buyer.squad.filter(id => S.players[id].pos === 'GK').length;
       const w = buyer.squad.map(id => S.players[id]).filter(x => x !== p && !(x.pos === 'GK' && gks <= 2)).sort((x, y) => x.ovr - y.ovr)[0];
       if (!w) break; removeFromTeam(S, buyer, w); w.tid = -1;
     }
-    buyer.lineup = FM.autoPick(S, buyer, buyer.formation).ids;
+    if (!isHuman(S, buyer.id)) buyer.lineup = FM.autoPick(S, buyer, buyer.formation).ids;
   } else { p.tid = -1; p.releasedBy = S.user; p.releasedSeason = S.season; }
   FM.fixLineup(S, user);
   addNews(S, `Sold ${p.name} for ${FM.fmtM(amount)}.`, 'info');
@@ -765,25 +806,28 @@ function genBids(S) {
     if (p.paid != null) amount = Math.min(amount, Math.max(p.paid * 1.25, p.paid + 0.5));
     amount = Math.round(amount * 20) / 20;
     // the buyer must want him (reputation) and be able to pay (cash)
-    const buyers = S.teams.filter(t => t.id !== S.user && t.rep * 1.3 + 4 >= p.value * 0.5 && t.cash >= amount);
+    const buyers = S.teams.filter(t => !isHuman(S, t.id) && t.rep * 1.3 + 4 >= p.value * 0.5 && t.cash >= amount);
     if (!buyers.length) return;
     const t = pick(buyers);
     S.inbox.push({ id: S.nextBid++, pid: p.id, from: t.id, amount, exp: S.round + 3 });
   };
-  for (const p of listed) if (Math.random() < 0.4) tryBid(p, rnd(0.85, 1.15));
-  for (const p of stars) if (!p.listed && Math.random() < 0.04) tryBid(p, rnd(1.25, 1.6));
+  for (const p of listed) if (FM.random() < 0.4) tryBid(p, rnd(0.85, 1.15));
+  for (const p of stars) if (!p.listed && FM.random() < 0.04) tryBid(p, rnd(1.25, 1.6));
   if (S.inbox.length) addNews(S, `You have ${S.inbox.length} transfer bid${S.inbox.length > 1 ? 's' : ''} waiting.`, 'info');
 }
 
 FM.answerBid = function (S, bidId, accept) {
   const b = S.inbox.find(x => x.id === bidId); if (!b) return { ok: false, msg: 'That bid has expired.' };
   const drop = () => { S.inbox = S.inbox.filter(x => x !== b); };
-  if (!accept) { drop(); FM.save(); return { ok: true, msg: 'Bid rejected.' }; }
+  if (!accept) {
+    if (b.human && S.players[b.pid] && isHuman(S, b.from)) { const n = S.teams[S.user].name; FM.asManager(S, b.from, () => addNews(S, `${n} rejected your offer for ${S.players[b.pid].name}.`, 'warn')); }
+    drop(); FM.save(); return { ok: true, msg: 'Bid rejected.' }; }
   const p = S.players[b.pid];
   if (!p || p.tid !== S.user || !S.teams[S.user].squad.includes(p.id)) { drop(); FM.save(); return { ok: false, msg: 'That player is no longer in your squad.' }; }
   const err = FM.canSell(S, p);
   if (err) return { ok: false, msg: err }; // the bid stays: free a slot and accept it later
   if (S.teams[b.from].cash + 1e-9 < b.amount) { drop(); FM.save(); return { ok: false, msg: S.teams[b.from].name + ' can no longer afford this bid.' }; }
+  if (isHuman(S, b.from) && S.teams[b.from].squad.length >= 28) return { ok: false, msg: S.teams[b.from].name + ' have no room in their squad right now.' };
   drop();
   sellTo(S, p, b.from, b.amount); FM.save();
   return { ok: true, msg: `${p.name} sold to ${S.teams[b.from].name} for ${FM.fmtM(b.amount)}.` };
@@ -795,16 +839,46 @@ FM.opts = (() => { try { return Object.assign({ moments: true }, JSON.parse(loca
 FM.setOpt = (k, v) => { FM.opts[k] = v; try { localStorage.setItem(OPT_KEY, JSON.stringify(FM.opts)); } catch (e) {} };
 
 // ---------- save / load ----------
-const KEY = 'touchline-save-v1';
-FM.serialize = () => { if (!FM.S) return null; const s = Object.assign({}, FM.S); delete s._names; delete s._aiMoved; return JSON.stringify(s); };
+// v2 adds a seed and the state of the random source. A v1 save is upgraded on load and its old copy is left in place.
+const KEY = 'touchline-save-v2', KEY_V1 = 'touchline-save-v1';
+FM.serialize = () => { if (!FM.S || FM.saveHook) return null; const s = Object.assign({}, FM.S); delete s._names; delete s._aiMoved; return JSON.stringify(s); };
 FM.save = function () {
+  if (FM.saveHook) return FM.saveHook(); // a league with friends is saved by its host, never over the career
   try { const j = FM.serialize(); if (j) localStorage.setItem(KEY, j); return true; }
   catch (e) {
     if (!FM.saveWarned && FM.toast) { FM.saveWarned = true; FM.toast('Could not save: browser storage is full or blocked. Progress will be lost on reload.'); }
     return false;
   }
 };
-FM.hasSave = function () { try { return !!localStorage.getItem(KEY); } catch (e) { return false; } };
+const stored = () => localStorage.getItem(KEY) || localStorage.getItem(KEY_V1);
+FM.hasSave = function () { try { return !!stored(); } catch (e) { return false; } };
+FM.migrate = function (S) {
+  if (!S || typeof S !== 'object') return null;
+  if (S.v === 1) { S.v = 2; S.seed = FM.newSeed(); }
+  if (S.v !== 2) return null;
+  if (!Number.isInteger(S.seed)) S.seed = FM.newSeed();
+  if (!Number.isInteger(S.rng)) S.rng = S.seed;
+  return S;
+};
+// Text from a file or from another player's browser: no character that could turn a name into markup survives.
+FM.parseSafe = text => JSON.parse(text, (k, v) => typeof v === 'string' ? v.replace(/[<>"`]/g, '') : v);
+
+// ---------- save files ----------
+FM.exportSave = () => { const j = FM.serialize(); return j && '{"format":"touchline-save","version":2,"save":' + j + '}'; };
+FM.importSave = function (text) {
+  const bad = msg => ({ ok: false, msg });
+  let f; try { f = FM.parseSafe(text); } catch (e) { return bad('That file is not a Touchline save.'); }
+  if (!f || f.format !== 'touchline-save' || !f.save) return bad('That file is not a Touchline save.');
+  const S = FM.migrate(f.save); if (!S) return bad('That save was made by a newer version of the game.');
+  try {
+    if (S.mgrs) throw 0;
+    FM.table(S); FM.teamStr(S, S.teams[S.user]); FM.nextFixture(S); FM.repairSave(S);
+    for (const T of S.teams) if (!FORMATIONS[T.formation] || T.lineup.length !== 11 || !/^#[0-9a-f]{6}$/i.test(T.c1) || !/^#[0-9a-f]{6}$/i.test(T.c2)) throw 0;
+    for (const p of Object.values(S.players)) if (!POS_ORDER.includes(p.pos) || !Number.isFinite(p.ovr)) throw 0;
+  } catch (e) { return bad('That save file is damaged.'); }
+  setEcon(S); FM.S = S; FM.save();
+  return { ok: true, msg: 'Career loaded.' };
+};
 // Repairs saves where squad lists and player.tid disagree (a player's own tid is the truth). Returns how many fixes were made.
 FM.repairSave = function (S) {
   let n = 0;
@@ -819,7 +893,12 @@ FM.repairSave = function (S) {
   return n;
 };
 FM.load = function (json) {
-  try { const j = json || localStorage.getItem(KEY); if (!j) return false; const S = JSON.parse(j); if (!S || S.v !== 1) return false; setEcon(S); try { FM.repairSave(S); } catch (e) { /* keep going with the save as it is */ } FM.S = S; return true; } catch (e) { return false; }
+  try { const j = json || stored(); if (!j) return false; const S = FM.migrate(JSON.parse(j)); if (!S) return false; setEcon(S); try { FM.repairSave(S); } catch (e) { /* keep going with the save as it is */ } FM.S = S; return true; } catch (e) { return false; }
 };
-FM.clearSave = function () { try { localStorage.removeItem(KEY); } catch (e) {} };
+FM.clearSave = function () { try { localStorage.removeItem(KEY); localStorage.removeItem(KEY_V1); } catch (e) {} };
+
+// everything that changes a career draws from the career's own random source
+for (const k of ['prepareSides', 'finishRound', 'startNextSeason', 'newJob', 'makeOffer', 'quickSell', 'answerBid', 'addManager']) {
+  const f = FM[k]; FM[k] = (S, ...a) => FM.withRng(S, () => f(S, ...a));
+}
 })(typeof globalThis !== 'undefined' ? globalThis : window);

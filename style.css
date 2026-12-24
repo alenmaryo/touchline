@@ -225,3 +225,16 @@ h1,h2,h3{font-family:var(--disp);font-weight:800;letter-spacing:.02em;text-trans
 .mom-sweet{position:absolute;left:36%;width:32%;top:0;bottom:0;background:rgba(67,209,122,.25)}
 #mombar{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:5px}
 .mom-ft{display:flex;align-items:center;gap:10px;justify-content:space-between;font-size:13px}
+
+/* leagues with friends */
+.mpbar{display:flex;gap:6px;overflow-x:auto;padding:6px 10px;background:var(--bg2);border-bottom:1px solid var(--line)}
+.mpbar button{flex:none;background:var(--panel);border:1px solid var(--line);border-radius:8px;min-height:36px;padding:0 10px;font-size:13px;font-weight:700;color:var(--mute);font-variant-numeric:tabular-nums}
+.mpbar button.on{border-color:var(--acc);color:var(--ink)}
+.mpbar button i{font-style:normal;color:var(--acc)}
+.code{font-family:var(--disp);font-weight:900;font-size:52px;letter-spacing:.14em;line-height:1;color:var(--acc);user-select:all}
+.mem{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line);min-height:44px}
+.mem:first-of-type{border-top:0}
+.mem .led{width:9px;height:9px;border-radius:50%;background:var(--line);flex:none}
+.mem .led.on{background:var(--good)}
+.club-opt[disabled]{opacity:.45;cursor:default}
+.mpnote{position:fixed;left:0;right:0;top:0;z-index:70;background:#2a1512;border-bottom:1px solid #6b2a25;color:var(--ink);text-align:center;padding:calc(8px + var(--safe-t)) 12px 8px;font-size:14px}

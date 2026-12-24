@@ -32,6 +32,19 @@ python3 -m http.server 8000
 
 Saves are stored in your browser's localStorage.
 
+To move a career to another browser or computer, use **Club > Save file > Download save** and load the file there.
+
+## Play with friends
+
+**Play with friends** on the title screen opens a league for up to 8 managers. One player hosts and sends the invite link or the 6-character code; everyone else opens the link in a browser on any computer or phone.
+
+- The host picks the league size (4, 6, 8 or 12 clubs), one or two rounds, equal or normal squads, transfers and an optional ready timer. Computer managers run the remaining clubs.
+- A matchday starts when everyone is ready. All matches with a human manager run at the same time; you can watch any of them, change tactics and make substitutions while they run. Each manager has 3 pauses per matchday.
+- Offers for a friend's player go to that friend, who accepts or rejects them.
+- If you lose the connection, the assistant takes over your team until you are back. The host's browser saves the league, so it can be reopened later with the same code.
+
+There is no game server: browsers connect to each other with WebRTC. The free public [PeerJS](https://peerjs.com) server is used only to find each other. The host has to keep the game open. To use your own matchmaking server, for example on a LAN, run `npx peerjs --port 9000` and add `?peer=HOST:9000` to the address on every computer. On an `https` page the server needs TLS as well, so serve the game folder over plain `http` in that case.
+
 ## Features
 
 - Tick-based 2D match engine: 22 players, shots, tackles, fouls, cards, penalties, corners, injuries, substitutions
@@ -47,9 +60,11 @@ Saves are stored in your browser's localStorage.
 - `tools/` – converter for real-player data
 - `engine.js` – match simulation
 - `game.js` – world, season loop, transfers, saves
+- `net.js` – leagues with friends: host, client and protocol, without any network or screen code
+- `mp_ui.js` – connections (PeerJS) and screens for leagues with friends; `peerjs.min.js` is PeerJS 1.5.5 (MIT)
 - `ui.js`, `match_ui.js` – screens and canvas match renderer
 - `boot.js` – startup
-- `tests/run.js` – assertion tests with a seeded RNG (`node tests/run.js`); `t_*.js` are stat-printing calibration scripts
+- `tests/run.js` – assertion tests with a seeded RNG (`node tests/run.js`); `t_seed.js` covers replays and save files, `t_net.js` leagues with friends over a simulated network; the other `t_*.js` are stat-printing calibration scripts
 
 ## License
 

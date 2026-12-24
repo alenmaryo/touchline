@@ -146,25 +146,28 @@ FM.renderMatch = function () {
   const M = UI.m, S = FM.S, m = M.match, T0 = m.teams[0], T1 = m.teams[1];
   $('#app').innerHTML = `<div class="mt">
    <div class="sb"><div class="t">${H.kit(T0.color)}<b>${esc(T0.short)}</b></div><div class="sc"><span id="s0">${T0.score}</span><small id="clk">${m.clockStr()}'</small><span id="s1">${T1.score}</span></div><div class="t r">${H.kit(T1.color)}<b>${esc(T1.short)}</b></div></div>
+   ${M.mp ? '<div class="mpbar" id="mpbar"></div>' : ''}
    <div class="mgrid">
     <div class="pitchcol"><div class="pitchwrap"><canvas id="pc" aria-label="Match pitch"></canvas><div id="ovl"></div><div id="pinfo"></div><div id="boxes"></div></div>
-     <div class="ctl"><button class="btn" id="bpause" data-a="mpause">Pause</button><div class="sp1">${SPLAB.map((l, i) => `<button class="${M.speed === i ? 'on' : ''}" data-a="mspeed" data-i="${i}">${l}</button>`).join('')}</div><button class="btn" data-a="manage" id="bman">Manage</button></div></div>
-    <div class="side"><div class="mtabs">${[['feed', 'Live'], ['stats', 'Stats'], ['squad', 'My team']].map(([k, l]) => `<button class="${M.tab === k ? 'on' : ''}" data-a="mtab" data-v="${k}">${l}</button>`).join('')}</div><div id="mpanel"></div></div>
+     <div class="ctl"><button class="btn" id="bpause" data-a="mpause">Pause</button><div class="sp1">${SPLAB.slice(0, M.mp ? 4 : 5).map((l, i) => `<button class="${M.speed === i ? 'on' : ''}" data-a="mspeed" data-i="${i}">${l}</button>`).join('')}</div><button class="btn" data-a="manage" id="bman" ${M.mp && !M.mine ? 'disabled' : ''}>Manage</button></div></div>
+    <div class="side"><div class="mtabs">${[['feed', 'Live'], ['stats', 'Stats'], ['squad', M.mp && !M.mine ? 'Home team' : 'My team']].map(([k, l]) => `<button class="${M.tab === k ? 'on' : ''}" data-a="mtab" data-v="${k}">${l}</button>`).join('')}</div><div id="mpanel"></div></div>
    </div></div>`;
   const cv = $('#pc');
   cv.addEventListener('click', onCanvasTap);
+  if (M.mp) FM.mp.matchBar();
   layout(); renderPanel(); syncCtl();
+  if (M.mp) { FM.mp.overlay(true); return; }
   if (!M.started) showPre(); else if (M.over) showFT(); else if (m.state === 'halftime') showHT(); else if (m.state === 'moment') showMoment();
 };
 
 function layout() {
   const M = UI.m, cv = $('#pc'); if (!M || !cv || UI.screen !== 'match') return;
   const col = $('.pitchcol'), sb = $('.sb'), ctl = $('.ctl');
-  const wide = window.innerWidth >= 760;
+  const wide = window.innerWidth >= 760, strip = $('#mpbar') ? $('#mpbar').offsetHeight : 0;
   const aw = wide ? col.clientWidth - 8 : window.innerWidth;
   let ah;
-  if (wide) ah = window.innerHeight - sb.offsetHeight - ctl.offsetHeight - 8;
-  else ah = Math.max(260, Math.min(window.innerHeight - sb.offsetHeight - ctl.offsetHeight - 190, window.innerHeight * 0.64));
+  if (wide) ah = window.innerHeight - sb.offsetHeight - ctl.offsetHeight - strip - 8;
+  else ah = Math.max(260, Math.min(window.innerHeight - sb.offsetHeight - ctl.offsetHeight - strip - 190, window.innerHeight * 0.64));
   const portrait = bestOrientation(aw, ah);
   const ww = (portrait ? W : L) + 2 * MARG, hh = (portrait ? L : W) + 2 * MARG;
   const sc = Math.min(aw / ww, ah / hh), cw = Math.floor(ww * sc), ch = Math.floor(hh * sc);
@@ -201,8 +204,8 @@ function syncCtl() {
   b.disabled = !M.started || M.over;
   document.querySelectorAll('.sp1 button').forEach((x, i) => x.classList.toggle('on', i === M.speed));
 }
-A.mpause = () => { const M = UI.m; M.paused = !M.paused; syncCtl(); drawNow(1); };
-A.mspeed = d => { const M = UI.m; M.speed = +d.i; syncCtl(); };
+A.mpause = () => { const M = UI.m; if (M.mp) return FM.mp.pause(); M.paused = !M.paused; syncCtl(); drawNow(1); };
+A.mspeed = d => { const M = UI.m; if (M.mp) return FM.mp.speed(+d.i); M.speed = +d.i; syncCtl(); };
 A.mtab = d => { const M = UI.m; M.tab = d.v; document.querySelectorAll('.mtabs button').forEach(b => b.classList.toggle('on', b.dataset.v === d.v)); renderPanel(); };
 
 function box(html) { const o = $('#ovl'); if (html && o) { o.innerHTML = ''; clearTimeout(UI.m && UI.m.flashT); } $('#boxes').innerHTML = html ? `<div class="ovlbox">${html}</div>` : ''; }
@@ -256,10 +259,11 @@ function frame(ts) {
   else if (UI.screen === 'title') demoFrame(dt);
 }
 FM.startLoop = () => { if (!raf) raf = requestAnimationFrame(frame); };
-D.addEventListener('visibilitychange', () => { if (D.hidden && UI.m && UI.m.started && !UI.m.over && !UI.m.paused) { UI.m.paused = true; syncCtl(); } });
+D.addEventListener('visibilitychange', () => { if (D.hidden && UI.m && !UI.m.mp && UI.m.started && !UI.m.over && !UI.m.paused) { UI.m.paused = true; syncCtl(); } });
 
 function matchFrame(dt) {
   const M = UI.m, m = M.match;
+  if (M.mp) return FM.mp.frame(M, dt);
   m.opts.moments = !!FM.opts.moments && M.speed < 4; // no key moments at Max speed
   const running = M.started && !M.paused && !UI.sheet && !M.over && m.state === 'play';
   if (running) {
@@ -291,19 +295,21 @@ function handleEvents(M) {
       $('#s0').textContent = m.teams[0].score; $('#s1').textContent = m.teams[1].score;
       const p = S.players[e.pid];
       flash('GOAL!', p ? p.name : '');
-      M.hold = M.speed >= 3 ? 0 : 2400; stop = true;
+      M.hold = M.speed >= 3 || M.mp ? 0 : 2400; stop = true;
       try { navigator.vibrate && navigator.vibrate(e.side === M.prep.userSide ? [60, 40, 60] : 40); } catch (x) {}
-    } else if (e.type === 'red') { flash('RED CARD', e.text.replace(/^RED CARD! /, '').split(' (')[0]); M.hold = M.speed >= 3 ? 0 : 1600; stop = true; }
-    else if (e.type === 'pen') { flash('PENALTY', e.text.split('!')[0]); M.hold = M.speed >= 3 ? 0 : 1200; }
+    } else if (e.type === 'red') { flash('RED CARD', e.text.replace(/^RED CARD! /, '').split(' (')[0]); M.hold = M.speed >= 3 || M.mp ? 0 : 1600; stop = true; }
+    else if (e.type === 'pen') { flash('PENALTY', e.text.split('!')[0]); M.hold = M.speed >= 3 || M.mp ? 0 : 1200; }
   }
   while (m.alerts.length) {
     const a = m.alerts.shift();
     if (a.type === 'moment') { stop = true; showMoment(); continue; }
+    if (M.mp) { if (a.type === 'injury' && M.mine && a.ep.side === M.prep.userSide) FM.toast(`${a.ep.name} is injured. Use Manage to replace him.`); continue; }
     if (a.type === 'injury' && !M.over) { M.paused = true; syncCtl(); stop = true; FM.openSheet({ type: 'manage', tab: 'subs', msg: `${a.ep.name} is injured. Make a substitution or play on.` }); }
   }
   if (M.tab === 'feed') renderPanel();
   return stop;
 }
+FM.matchTools = { box, handleEvents, drawNow, renderPanel, updateInfo, syncCtl, layout };
 // ---------------- key moment: aim and shoot ----------------
 // Goal seen from the shooter. Aim units: x = -1 left post .. +1 right post, h = 0 ground .. 1 crossbar.
 const GX = 150, GW = 100, GY = 120, GH = 67, HOLD_MS = 900, WAIT_MS = 9000;
@@ -394,11 +400,13 @@ FM.sheets.manage = function (s) {
 };
 A.mgtab = d => { UI.sheet.tab = d.v; UI.sheet.out = null; FM.renderSheet(); };
 A.mtac = d => {
-  const M = UI.m, side = M.prep.userSide; M.match.setTactics(side, { [d.k]: +d.v }); FM.renderSheet();
+  const M = UI.m, side = M.prep.userSide; if (M.mp) return FM.mp.order('tac', { [d.k]: +d.v });
+  M.match.setTactics(side, { [d.k]: +d.v }); FM.renderSheet();
 };
-A.mform = d => { const M = UI.m; M.match.setFormation(M.prep.userSide, d.k); FM.renderSheet(); };
+A.mform = d => { const M = UI.m; if (M.mp) return FM.mp.order('form', d.k); M.match.setFormation(M.prep.userSide, d.k); FM.renderSheet(); };
 A.msubout = d => { UI.sheet.out = UI.sheet.out === +d.id ? null : +d.id; FM.renderSheet(); };
 A.msubin = d => {
+  if (UI.m.mp) { FM.mp.order('sub', [UI.sheet.out, +d.id]); UI.sheet.out = null; return; }
   const M = UI.m, ok = M.match.substitute(M.prep.userSide, UI.sheet.out, +d.id);
   if (ok) { FM.toast('Substitution made.'); UI.sheet.out = null; UI.sheet.msg = ''; handleEvents(M); }
   FM.renderSheet();
@@ -432,10 +440,12 @@ FM.sheets.report = function (s) {
 };
 FM.reportScreen = function () {
   const M = UI.m, p = M.prep, res = M.res;
+  if (M.mp) return FM.mp.report(reportBody);
   const data = { score: res.score, events: res.events.filter(e => e.type !== 'tackle'), stats: res.stats, players: res.players, h: p.hT.id, a: p.aT.id };
   return `<div class="page" style="padding-bottom:110px"><div class="sec"><h2>Full-time</h2><span class="micro">Matchday ${p.round + 1}</span></div>${reportBody(data)}<div class="sticky-cta"><button class="btn pri block" data-a="reportContinue" style="min-height:54px;font-size:18px">Continue</button></div></div>`;
 };
 A.reportContinue = () => {
+  if (FM.mp) return FM.mp.toHub();
   const M = UI.m, S = FM.S;
   FM.finishMatchday(S, M.prep, M.res);
   UI.m = null; UI.tab = 'home'; UI.sheet = null; UI.lgRound = null;

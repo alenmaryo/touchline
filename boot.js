@@ -5,7 +5,7 @@ function start(data) {
   if (data && data.save && FM.load(data.save)) {
     UI.screen = FM.S.phase === 'seasonEnd' ? 'seasonEnd' : FM.S.phase === 'sacked' ? 'sacked' : 'hub';
     UI.tab = data.tab || 'home';
-  } else UI.screen = 'title';
+  } else UI.screen = FM.mpJoinLink && FM.mpJoinLink() ? 'mp' : 'title';
   FM.startLoop();
   FM.render();
 }
