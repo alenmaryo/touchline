@@ -3,11 +3,11 @@
   "name": "Touchline",
   "tagline": "2D football manager",
   "description": {
-    "tr": "Mobil öncelikli 2D futbol menajerlik oyunu. 12 kurgusal kulüpten birini seç, diziliş ve kadronu kur, maçlarını canlı izle. Transfer, finans, kurul güveni ve çok sezonluk kariyer.",
-    "en": "A mobile-first 2D football manager. Pick one of 12 fictional clubs, set your formation and squad, and watch your matches live. Transfers, finances, board confidence and a multi-season career."
+    "tr": "Mobil öncelikli 2D futbol menajerlik oyunu. Dört ülkedeki 96 kurgusal kulüpten birini seç, diziliş ve kadronu kur, maçlarını canlı izle. Lig yükselme ve düşme, kupalar, altyapı, gözlemciler, transfer ve çok sezonluk kariyer.",
+    "en": "A mobile-first 2D football manager. Pick one of 96 fictional clubs in four countries, set your formation and squad, and watch your matches live. Promotion and relegation, cups, youth, scouts, transfers and a multi-season career."
   },
-  "version": "1.4.0",
-  "sha": "6377dc8",
+  "version": "1.5.0",
+  "sha": "7a129f4",
   "developer": "alenmaryo",
   "genre": [
     "Sports",

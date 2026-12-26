@@ -158,7 +158,7 @@ h1,h2,h3{font-family:var(--disp);font-weight:800;letter-spacing:.02em;text-trans
 #sheet .hd{display:flex;align-items:center;gap:10px;margin-bottom:10px}
 #sheet .hd h2{font-size:26px;flex:1}
 .x{background:var(--panel2);border:1px solid var(--line);border-radius:50%;width:40px;height:40px;font-size:20px;line-height:1}
-.att{display:grid;grid-template-columns:36px 1fr 28px;gap:10px;align-items:center;font-size:13px;margin:6px 0}
+.att{display:grid;grid-template-columns:36px 1fr minmax(28px,auto);gap:10px;align-items:center;font-size:13px;margin:6px 0}
 .big-ovr{font-family:var(--disp);font-weight:900;font-size:56px;line-height:.9}
 .toast{position:fixed;left:50%;bottom:calc(86px + var(--safe-b));transform:translateX(-50%);z-index:80;background:#e9f3ea;color:#0b1510;padding:10px 16px;border-radius:10px;font-weight:600;max-width:90vw;box-shadow:0 6px 24px rgba(0,0,0,.5)}
 
@@ -247,3 +247,12 @@ h1,h2,h3{font-family:var(--disp);font-weight:800;letter-spacing:.02em;text-trans
 .wxbadge{position:absolute;right:8px;top:8px;padding:3px 9px;border-radius:999px;background:rgba(9,17,13,.72);font-size:12px;font-weight:700;pointer-events:none}
 .person{display:flex;flex-direction:column;gap:8px;margin-bottom:10px;font-size:14px}.person .mute{font-size:13px}.person .pill{margin-right:4px}
 .chip:disabled{opacity:.45}
+/* world: ranges, zones, cups, scouts */
+.ovr.rng{min-width:52px;font-size:13px;letter-spacing:-.01em;opacity:.92}.ovr.unk{background:transparent;border:1px dashed var(--line);color:var(--mute)}.big-ovr.rng{font-size:38px}
+.pl.wd{grid-template-columns:52px 1fr auto}
+.tbl td.z{position:relative}.tbl td.z::before{content:"";position:absolute;left:0;top:4px;bottom:4px;width:3px;border-radius:2px;background:var(--mute)}.tbl td.z.up::before{background:var(--good)}.tbl td.z.down::before{background:var(--bad)}.tbl td.z.euro::before{background:var(--blue)}
+.pen{display:block;font-family:var(--body,inherit);font-size:11px;font-weight:600;letter-spacing:0;line-height:1.3;color:var(--mute);white-space:nowrap}.hero-score .pen{font-size:14px}
+.stars{color:var(--acc);font-size:12px;letter-spacing:.5px;white-space:nowrap}.stars i{color:var(--line);font-style:normal}
+.scout{display:flex;flex-direction:column;gap:8px;margin-top:8px}.scout .mute{font-size:13px}
+.fe.pkin .mn{color:var(--good)}.fe.pkout .mn{color:var(--bad)}.fe.pens{font-weight:700;color:var(--acc)}
+.att b{white-space:nowrap;text-align:right}.nw{white-space:nowrap;margin-right:8px}

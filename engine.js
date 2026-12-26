@@ -28,7 +28,7 @@ class Match {
 
   init(h, a) {
     this.t = 0; this.half = 1; this.state = 'play';
-    this.weather = this.opts.weather || h.weather || FM.weatherOf(this.seed); this.cornerT = -99;
+    this.weather = this.opts.weather || h.weather || FM.weatherOf(this.seed); this.cornerT = -99; this.ko = !!h.ko; this.pens = null;
     this.pauseT = 0; this.onResume = null; this.mode = null; this.setPiece = null;
     this.events = []; this.goals = []; this.alerts = [];
     this.added1 = rint(1, 4); this.added2 = rint(2, 6);
@@ -174,6 +174,13 @@ class Match {
     }
   }
 
+  // A level cup tie goes straight to penalties.
+  shootout() {
+    const side = T => { const on = T.players.filter(p => p.onPitch && !p.injured); return { p: FM.takers(on.map(p => p.p)), gk: (on.find(p => p.role === 'GK') || {}).p }; };
+    this.pens = FM.shootout(side(this.teams[0]), side(this.teams[1]), (i, p, ok, s) => this.ev(ok ? 'pkin' : 'pkout', i, `${surname(p.name)} ${ok ? 'scores' : 'misses'}. Penalties ${s[0]}-${s[1]}`, { pid: p.id }));
+    const w = this.teams[this.pens[0] > this.pens[1] ? 0 : 1]; this.ev('pens', w.side, `${w.name} win ${Math.max(...this.pens)}-${Math.min(...this.pens)} on penalties!`);
+  }
+
   // ---------- main step ----------
   step() {
     if (this.state !== 'play') return;
@@ -186,7 +193,7 @@ class Match {
       this.state = 'halftime'; this.onResume = null; this.pauseT = 0; this.ev('ht', null, 'Half-time'); return;
     }
     if (this.half === 2 && this.t >= this.limit2 && !this.penPending && !(b.flight && b.flight.kind === 'shot')) {
-      this.state = 'ended'; this.onResume = null; this.pauseT = 0; this.ev('ft', null, 'Full-time'); this.endAll(); return;
+      this.state = 'ended'; this.onResume = null; this.pauseT = 0; this.ev('ft', null, 'Full-time'); if (this.ko && this.teams[0].score === this.teams[1].score) this.shootout(); this.endAll(); return;
     }
     this.computeRanks();
     const live = this.pauseT <= 0;
@@ -855,7 +862,7 @@ class Match {
     }
     const tp = h.stats.poss + a.stats.poss || 1;
     return {
-      score: [h.score, a.score], weather: this.weather, goals: this.goals, events: this.events, players,
+      score: [h.score, a.score], pens: this.pens, weather: this.weather, goals: this.goals, events: this.events, players,
       stats: [h, a].map(T => Object.assign({}, T.stats, { poss: Math.round(T.stats.poss / tp * 100) }))
     };
   }

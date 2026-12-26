@@ -118,7 +118,8 @@ FM.peopleWeek = function (S, results) { // results: club id -> 1 win, 0 draw, -1
       }
     });
   }
-  for (const p of Object.values(S.players)) if (p.tid < 0) { p.mw = r2(p.mw * 0.85); develop(p, 0.8, null); }
+  for (const p of Object.values(S.players)) if (p.tid === -2) { const T = S.teams[p.yt]; p.mw = 0.5; develop(p, T ? 0.9 + 0.15 * (T.academy || 0) : 0.9, null); } // youth team: matches of their own, the academy is their coach
+    else if (p.tid < 0) { p.mw = r2(p.mw * 0.85); develop(p, 0.8, null); }
 };
 
 // ---------- between seasons ----------

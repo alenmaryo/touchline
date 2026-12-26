@@ -53,6 +53,9 @@ There is no game server: browsers connect to each other with WebRTC. The free pu
 - Statistical simulation for AI-vs-AI matches
 - Players with character: personality, specialities, experience and morale. They develop week by week, depending on age, playing time and professionalism
 - Teach a player a new position, give a youngster a mentor, talk to your players and keep your promises
+- Four fictional countries with two divisions each (96 clubs), promotion and relegation, a cup in every country and a Continental Cup, with penalty shoot-outs
+- A youth intake every season and a youth team of your own
+- Other clubs' players are only as clear as you know them: send scouts to explore a country, find a type of player, watch one man or your next opponent (can be switched off)
 - Weather that changes how a match plays, with a forecast before you pick the team
 - Transfer market, finances, retirements and regens
 - Multi-season career with autosave
@@ -65,12 +68,14 @@ There is no game server: browsers connect to each other with WebRTC. The free pu
 - `engine.js` – match simulation
 - `game.js` – world, season loop, transfers, saves
 - `people.js` – personality, specialities, morale, development, mentoring, weather
+- `world.js` – countries, leagues, promotion, cups, penalty shoot-outs, youth teams
+- `scout.js` – what you know about players, scouts and their reports
 - `draft.js` – the draft: pool, order, spending cap and computer picks
 - `net.js` – leagues with friends: host, client and protocol, without any network or screen code
 - `mp_ui.js` – connections (PeerJS) and screens for leagues with friends; `peerjs.min.js` is PeerJS 1.5.5 (MIT)
-- `ui.js`, `match_ui.js` – screens and canvas match renderer
+- `ui.js`, `world_ui.js`, `match_ui.js` – screens and canvas match renderer
 - `boot.js` – startup
-- `tests/run.js` – assertion tests with a seeded RNG (`node tests/run.js`); `t_seed.js` covers replays and save files, `t_people.js` players and their development, `t_net.js` leagues with friends over a simulated network; the other `t_*.js` are stat-printing calibration scripts
+- `tests/run.js` – assertion tests with a seeded RNG (`node tests/run.js`); `t_seed.js` covers replays and save files, `t_people.js` players and their development, `t_world.js` leagues, cups, youth and scouting, `t_net.js` leagues with friends over a simulated network; the other `t_*.js` are stat-printing calibration scripts
 
 ## License
 

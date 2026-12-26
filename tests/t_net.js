@@ -1,6 +1,6 @@
 // Leagues with friends over a simulated network with delay: node tests/t_net.js
 const assert = require('assert');
-for (const f of ['data', 'pool', 'people', 'engine', 'game', 'draft', 'net']) require('../' + f + '.js');
+for (const f of ['data', 'pool', 'people', 'world', 'scout', 'engine', 'game', 'draft', 'net']) require('../' + f + '.js');
 const FM = globalThis.FM, { MpHost, MpClient, frames, joiner } = FM.net;
 let n = 0; const t = (name, f) => { f(); n++; console.log('ok  ' + name); };
 

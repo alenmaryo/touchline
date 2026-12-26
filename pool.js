@@ -47,9 +47,10 @@ FM.poolClear = function () { FM.pool = null; try { localStorage.removeItem(KEY);
 
 // Decides which real player fills which squad slot of which fictional club.
 // Each player keeps the rating from the file; clubs are balanced by a snake-order deal.
-FM.poolDraft = function (teams, plan) {
+// from: use these players instead of the whole file (what an earlier deal left over)
+FM.poolDraft = function (teams, plan, from) {
   const { randn, rint, pick } = FM;
-  const byPos = {}; for (const p of FM.pool.players) (byPos[p.pos] = byPos[p.pos] || []).push({ ...p, s: p.ovr + randn() * 0.8 });
+  const byPos = {}; for (const p of from || FM.pool.players) (byPos[p.pos] = byPos[p.pos] || []).push({ ...p, s: p.ovr + randn() * 0.8 });
   const slots = {}, leftover = [];
   for (const [pos, n] of plan) {
     // Real ratings are kept exactly. Balance comes from dealing players out in a snake order

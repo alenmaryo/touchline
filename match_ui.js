@@ -195,7 +195,7 @@ function updateInfo() {
   const p = M.sel;
   if (!p || !p.onPitch) { M.sel = null; el.innerHTML = ''; return; }
   const T = M.match.teams[p.side];
-  el.innerHTML = `<div class="pinfo">${H.kit(T.color).replace('class="kit"', 'class="dot"')}<b>${esc(p.name)}</b>${H.posChip(p.p.pos)}<span class="sp"></span><span>Stamina <b class="num">${Math.round(p.stam)}%</b></span><span>OVR <b>${p.p.ovr}</b></span></div>`;
+  el.innerHTML = `<div class="pinfo">${H.kit(T.color).replace('class="kit"', 'class="dot"')}<b>${esc(p.name)}</b>${H.posChip(p.p.pos)}<span class="sp"></span><span>Stamina <b class="num">${Math.round(p.stam)}%</b></span><span>OVR <b>${FM.S && FM.S.players[p.id] ? H.span(FM.view(FM.S, FM.S.players[p.id]).ovr) : p.p.ovr}</b></span></div>`;
 }
 
 function syncCtl() {
@@ -211,10 +211,10 @@ A.mtab = d => { const M = UI.m; M.tab = d.v; document.querySelectorAll('.mtabs b
 function box(html) { const o = $('#ovl'); if (html && o) { o.innerHTML = ''; clearTimeout(UI.m && UI.m.flashT); } $('#boxes').innerHTML = html ? `<div class="ovlbox">${html}</div>` : ''; }
 function showPre() {
   const M = UI.m, S = FM.S, p = M.prep, m = M.match, you = m.teams[p.userSide], opp = m.teams[1 - p.userSide];
-  const mine = FM.teamRating(S, S.teams[S.user]), oppT = S.teams[S.user === p.hT.id ? p.aT.id : p.hT.id], theirs = FM.autoPick(S, oppT, opp.formation).score;
-  box(`<div class="micro">Matchday ${p.round + 1} · ${p.userSide === 0 ? 'Home' : 'Away'}</div>
+  const mine = FM.teamRating(S, S.teams[S.user]), oppT = S.teams[S.user === p.hT.id ? p.aT.id : p.hT.id], ov = FM.clubView(S, oppT), theirs = ov.sure ? FM.autoPick(S, oppT, opp.formation).score : ov.v;
+  box(`<div class="micro">${esc(FM.dayName(S, p.fixture, p.round))} · ${p.userSide === 0 ? 'Home' : 'Away'}</div>
    <h2>${esc(m.teams[0].name)}<br><span class="mute" style="font-size:.6em">vs</span><br>${esc(m.teams[1].name)}</h2>
-   <div class="mute" style="font-size:14px">You: ${you.formation} · rating ${mine.toFixed(1)} &nbsp;|&nbsp; They: ${opp.formation} · ${theirs.toFixed(1)}</div>
+   <div class="mute" style="font-size:14px">You: ${you.formation} · rating ${mine.toFixed(1)} &nbsp;|&nbsp; They: ${opp.formation} · ${ov.sure ? theirs.toFixed(1) : theirs ? '~' + Math.round(theirs) : '?'}</div>
    <div class="mute" style="font-size:14px">${H.weather(m.weather, true)}</div>
    <div class="row" style="flex-wrap:wrap;justify-content:center"><button class="btn pri" data-a="kickoff" style="min-height:52px;padding:0 28px;font-size:18px">Kick off</button><button class="btn" data-a="manage">Tactics</button><button class="btn ghost" data-a="leaveMatch">Back</button></div>`);
 }
@@ -232,7 +232,7 @@ A.secondHalf = () => { const M = UI.m; M.match.startSecondHalf(); M.ht = false; 
 function showFT() {
   const M = UI.m, m = M.match; M.over = true; syncCtl();
   if (!M.res) M.res = finalize();
-  box(`<div class="micro">Full-time</div><h2>${esc(m.teams[0].name)} ${m.teams[0].score}<br>${esc(m.teams[1].name)} ${m.teams[1].score}</h2><button class="btn pri" data-a="toReport" style="min-height:52px;padding:0 28px;font-size:18px">Match report</button>`);
+  box(`<div class="micro">Full-time</div><h2>${esc(m.teams[0].name)} ${m.teams[0].score}<br>${esc(m.teams[1].name)} ${m.teams[1].score}</h2>${m.pens ? `<div class="acc" style="font-weight:800;font-size:18px">${esc(m.teams[m.pens[0] > m.pens[1] ? 0 : 1].name)} win ${Math.max(...m.pens)}-${Math.min(...m.pens)} on penalties</div>` : ''}<button class="btn pri" data-a="toReport" style="min-height:52px;padding:0 28px;font-size:18px">Match report</button>`);
 }
 function finalize() {
   const M = UI.m, S = FM.S, T = S.teams[S.user], et = M.match.teams[M.prep.userSide];
@@ -426,8 +426,8 @@ function reportBody(data, forSheet) {
   const mine = data.players.filter(p => p.side === (S.user === data.h ? 0 : 1)).sort((a, b) => b.rating - a.rating);
   const all = data.players.slice().sort((a, b) => b.rating - a.rating || b.goals - a.goals);
   const motm = all[0];
-  const key = data.events.filter(e => ['goal', 'yellow', 'red', 'sub', 'injury', 'pen'].includes(e.type));
-  return `<section class="card"><div class="hero-score"><div class="tn">${H.kit(colors[0])}${esc(Hm.name)}</div><div class="s">${data.score[0]}-${data.score[1]}</div><div class="tn">${H.kit(colors[1])}${esc(Aw.name)}</div></div>
+  const key = data.events.filter(e => ['goal', 'yellow', 'red', 'sub', 'injury', 'pen', 'pkin', 'pkout', 'pens'].includes(e.type));
+  return `<section class="card"><div class="hero-score"><div class="tn">${H.kit(colors[0])}${esc(Hm.name)}</div><div class="s">${data.score[0]}-${data.score[1]}${data.pens ? `<small class="pen">${data.pens[0]}-${data.pens[1]} pens</small>` : ''}</div><div class="tn">${H.kit(colors[1])}${esc(Aw.name)}</div></div>
    <div class="scorers"><div>${goals.filter(e => e.side === 0).map(line).join('') || '&nbsp;'}</div><div>${goals.filter(e => e.side === 1).map(line).join('') || '&nbsp;'}</div></div>${data.weather ? `<div class="mute" style="font-size:13px;margin-top:10px;text-align:center">${H.weather(data.weather)}</div>` : ''}</section>
    ${motm ? `<section class="card"><div class="micro">Man of the match</div><div class="row" style="margin-top:6px"><b class="sp" style="font-size:18px">${esc(pname(motm.id))}</b><span class="ovr e" style="min-width:48px">${motm.rating.toFixed(1)}</span></div></section>` : ''}
    <section class="card">${bar('Possession', st[0].poss, st[1].poss, true)}${bar('Shots', st[0].shots, st[1].shots)}${bar('On target', st[0].sot, st[1].sot)}${bar('Pass accuracy', acc(st[0]), acc(st[1]), true)}${bar('Tackles', st[0].tackles, st[1].tackles)}${bar('Corners', st[0].corners, st[1].corners)}${bar('Fouls', st[0].fouls, st[1].fouls)}${bar('Yellow cards', st[0].yellow, st[1].yellow)}</section>
@@ -442,8 +442,8 @@ FM.sheets.report = function (s) {
 FM.reportScreen = function () {
   const M = UI.m, p = M.prep, res = M.res;
   if (M.mp) return FM.mp.report(reportBody);
-  const data = { score: res.score, events: res.events.filter(e => e.type !== 'tackle'), stats: res.stats, players: res.players, h: p.hT.id, a: p.aT.id };
-  return `<div class="page" style="padding-bottom:110px"><div class="sec"><h2>Full-time</h2><span class="micro">Matchday ${p.round + 1}</span></div>${reportBody(data)}<div class="sticky-cta"><button class="btn pri block" data-a="reportContinue" style="min-height:54px;font-size:18px">Continue</button></div></div>`;
+  const data = { score: res.score, weather: res.weather, pens: res.pens, events: res.events.filter(e => e.type !== 'tackle'), stats: res.stats, players: res.players, h: p.hT.id, a: p.aT.id };
+  return `<div class="page" style="padding-bottom:110px"><div class="sec"><h2>Full-time</h2><span class="micro">${esc(FM.dayName(FM.S, p.fixture, p.round))}</span></div>${reportBody(data)}<div class="sticky-cta"><button class="btn pri block" data-a="reportContinue" style="min-height:54px;font-size:18px">Continue</button></div></div>`;
 };
 A.reportContinue = () => {
   if (FM.mp) return FM.mp.toHub();

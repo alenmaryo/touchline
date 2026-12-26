@@ -1,7 +1,7 @@
 // Assertion tests: node tests/run.js   (uses a seeded RNG so failures are reproducible)
 const assert = require('assert');
 let seed = 12345; Math.random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-require('../data.js'); require('../pool.js'); require('../people.js'); require('../engine.js'); require('../game.js');
+require('../data.js'); require('../pool.js'); require('../people.js'); require('../world.js'); require('../scout.js'); require('../engine.js'); require('../game.js');
 const FM = globalThis.FM;
 let n = 0; const t = (name, f) => { f(); n++; console.log('ok  ' + name); };
 
