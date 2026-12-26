@@ -4,7 +4,7 @@
 const MOMENT_GAP = 720; // at least 12 match minutes between two key moments
 const SHOT_RATE = 1.4, FINISHING = 1.55, PEN_AWARD = 0.1;
 const FM = G.FM;
-const { clamp, rnd, rint, pick, randn, FORMATIONS, compat } = FM;
+const { clamp, rnd, rint, pick, randn, FORMATIONS } = FM;
 const L = 105, W = 68, DT = 0.2;
 const { hyp, sin, exp, pow, atan2 } = FM.math; // portable: the same seed gives the same match in every browser
 const ATTACKERS = { ST: 1, LW: 1, RW: 1, AM: 1 };
@@ -28,6 +28,7 @@ class Match {
 
   init(h, a) {
     this.t = 0; this.half = 1; this.state = 'play';
+    this.weather = this.opts.weather || h.weather || FM.weatherOf(this.seed); this.cornerT = -99;
     this.pauseT = 0; this.onResume = null; this.mode = null; this.setPiece = null;
     this.events = []; this.goals = []; this.alerts = [];
     this.added1 = rint(1, 4); this.added2 = rint(2, 6);
@@ -46,7 +47,7 @@ class Match {
     const T = {
       side, name: d.name, short: d.short, color: d.color, formation: d.formation,
       tactics: Object.assign({ mentality: 0, tempo: 0, press: 1, width: 0 }, d.tactics),
-      isUser: !!d.isUser, subsLeft: 5, score: 0, players: [], used: [], benchP: d.bench.slice(),
+      isUser: !!d.isUser, subsLeft: 5, score: 0, players: [], used: [], benchP: d.bench.slice(), lead: d.lineup.some(p => p.sp && p.sp.includes('lead')),
       stats: { poss: 0, shots: 0, sot: 0, passes: 0, passOk: 0, tackles: 0, fouls: 0, corners: 0, yellow: 0, red: 0, saves: 0 }
     };
     d.lineup.forEach((p, i) => { const ep = this.mkEP(p, side, i, T); T.players.push(ep); T.used.push(ep); });
@@ -60,17 +61,23 @@ class Match {
       decT: 0, tackleCD: 0, rank: 99, dribT: null, noTouch: 0,
       st: { goals: 0, assists: 0, shots: 0, sot: 0, passes: 0, passOk: 0, tackles: 0, fouls: 0, saves: 0, blocks: 0, minOn: this.t, minOff: null }
     };
-    this.applyRole(ep, T ? T.formation : this.teams[side].formation, slotIdx);
+    ep.day = p.h ? clamp(1 + randn() * 0.045 * (20 - p.h[2]) / 19, 0.88, 1.12) : 1; // consistency: how far today is from his usual level
+    this.applyRole(ep, T ? T.formation : this.teams[side].formation, slotIdx, T);
     return ep;
   }
 
-  applyRole(ep, formKey, slotIdx) {
+  applyRole(ep, formKey, slotIdx, team) {
     const slot = FORMATIONS[formKey][slotIdx];
     ep.slotIdx = slotIdx; ep.role = slot[0]; ep.slot = { x: slot[1], y: slot[2] };
-    const p = ep.p, c = compat(p.pos, ep.role);
-    const m = (0.55 + 0.45 * c) * (1 + ((p.form || 6.5) - 6.5) * 0.012) * (ep.side === 0 ? 1.02 : 1);
-    ep.pac = p.pac * m; ep.sho = p.sho * m; ep.pas = p.pas * m; ep.dri = p.dri * m; ep.def = p.def * m; ep.phy = p.phy * m;
-    ep.gk = p.gk * (0.55 + 0.45 * c) * (ep.side === 0 ? 1.02 : 1);
+    const p = ep.p, c = FM.fitPos(p, ep.role), T = team || this.teams[ep.side], w = this.weather, sp = s => p.sp && p.sp.includes(s);
+    const day = (ep.side === 0 ? 1.02 : 1) * ep.day * FM.stateMul(p) * (T.lead ? 1.006 : 1);
+    const m = (0.55 + 0.45 * c) * (1 + ((p.form || 6.5) - 6.5) * 0.012) * day;
+    ep.sp = { air: sp('air'), dead: sp('dead'), wild: sp('wild') };
+    const wet = w === 'rain' || w === 'snow', tech = sp('tech') ? (wet ? 0.98 : 1.08) : 1, strong = sp('strong') ? (wet ? 1.11 : 1.07) : 1;
+    ep.pac = p.pac * m * (sp('quick') ? (w === 'snow' ? 1.02 : 1.08) : 1); ep.sho = p.sho * m; ep.pas = p.pas * m * (tech > 1 ? 1.02 : tech);
+    ep.dri = p.dri * m * tech; ep.def = p.def * m * (strong > 1 ? 1.02 : 1); ep.phy = p.phy * m * strong;
+    ep.tire = w === 'heat' ? (sp('strong') ? 1.3 : 1.15) : 1;
+    ep.gk = p.gk * (0.55 + 0.45 * c) * day;
     ep.attacker = !!ATTACKERS[ep.role];
   }
 
@@ -335,7 +342,7 @@ class Match {
       // stamina
       const spd = hyp(ep.vx, ep.vy), f = spd / (this.maxSpd(ep) + 0.01);
       const T = this.teams[ep.side].tactics;
-      const drain = (0.0025 + 0.012 * f * f) * (1.25 - ep.p.phy / 200) * (1 + 0.12 * T.press + 0.1 * T.tempo) * dt;
+      const drain = (0.0025 + 0.012 * f * f) * (1.25 - ep.p.phy / 200) * (1 + 0.12 * T.press + 0.1 * T.tempo) * ep.tire * dt;
       ep.stam = Math.max(5, ep.stam - drain);
     }
     for (let i = 0; i < all.length; i++) {
@@ -516,7 +523,9 @@ class Match {
     const speed = 13 + c.pas / 100 * 7 + (dd > 25 ? 4 : 0);
     const lead = clamp(dd / speed * 0.8, 0, 1.2);
     let tx = t.x + t.vx * lead, ty = t.y + t.vy * lead;
-    const err = (0.3 + (100 - c.pas) / 100 * 1.4 + (pressure < 2.5 ? 0.5 : 0) + (high ? 1.2 : 0)) * (0.4 + dd / 22) * (1 + (100 - c.stam) / 200);
+    const err = (0.3 + (100 - c.pas) / 100 * 1.4 + (pressure < 2.5 ? 0.5 : 0) + (high ? 1.2 : 0)) * (0.4 + dd / 22) * (1 + (100 - c.stam) / 200)
+      * (this.weather === 'rain' ? 1.06 : this.weather === 'snow' ? 1.1 : this.weather === 'wind' && (high || dd > 24) ? 1.3 : 1) * (high && c.sp.dead ? 0.65 : 1);
+    if (this.setPiece === 'corner') this.cornerT = this.t;
     tx = clamp(tx + randn() * err, 0.5, L - 0.5); ty = clamp(ty + randn() * err, 0.5, W - 0.5);
     const isHigh = !!high || dd > 24;
     this.lastPasser = c;
@@ -583,13 +592,16 @@ class Match {
     let pg = 0.19 * angF * exp(-dG / 8.5) * (0.55 + c.sho / 100 * 0.9) * (nd < 2 ? 0.7 : nd < 4 ? 0.88 : 1) / pow(((gk ? gk.gk : 35) / 70), 0.8);
     pg *= 0.85 + 0.15 * c.stam / 100;
     pg *= FINISHING;
-    if (this.setPiece === 'free' && dG > 16) pg *= 0.6;
+    if (this.setPiece === 'free' && dG > 16) pg *= c.sp.dead ? 1.1 : 0.6;
+    if (this.t - this.cornerT < 5 && dG < 18) pg *= (c.sp.air ? 1.4 : 0.97) * (O.players.some(p => p.onPitch && p.sp.air) ? 0.93 : 1.02);
+    if (c.p.h && this.minute() >= 75 && Math.abs(O.score - this.teams[c.side].score) <= 1) pg *= 1 + (c.p.h[3] - 11) * 0.012; // nerve in a close finish
     return Math.min(pg, 0.6);
   }
 
   shoot(c, dG, nd) {
     const T = this.teams[c.side], gx = c.side === 0 ? L : 0;
-    const pg = this.shotOdds(c, dG, nd);
+    let pg = this.shotOdds(c, dG, nd);
+    if (c.sp.wild) pg = Math.min(0.75, pg * (FM.random() < 0.3 ? 1.9 : 0.68));
     const r = FM.random();
     let outcome;
     if (r < pg) outcome = 'goal';
@@ -639,13 +651,13 @@ class Match {
   }
 
   goal(c, dist) {
-    const T = this.teams[c.side], O = this.teams[1 - c.side], b = this.ball;
+    const T = this.teams[c.side], O = this.teams[1 - c.side], b = this.ball, header = c.sp.air && this.t - this.cornerT < 5;
     T.score++; c.st.goals++;
     let assist = null; const lp = this.lastPass;
     if (lp && lp.to === c && lp.from !== c && this.t - lp.t < 10 && lp.from.side === c.side) { assist = lp.from; assist.st.assists++; }
     const g = { side: c.side, pid: c.id, aid: assist ? assist.id : null, min: this.minute(), clock: this.clockStr() };
     this.goals.push(g);
-    const msg = `GOAL! ${c.name} scores for ${T.name}` + (dist ? ` from ${dist}m` : '') + (assist ? ` (assist ${assist.name})` : '') + `.  ${this.teams[0].score}-${this.teams[1].score}`;
+    const msg = `GOAL! ${c.name} ${header ? 'rises highest from the corner and scores' : 'scores'} for ${T.name}` + (dist ? ` from ${dist}m` : '') + (assist ? ` (assist ${assist.name})` : '') + `.  ${this.teams[0].score}-${this.teams[1].score}`;
     this.ev('goal', c.side, msg, { pid: c.id, aid: assist ? assist.id : null });
     b.owner = null; b.flight = null; b.vx = b.vy = 0; b.h = 0; b.x = c.side === 0 ? L + 1 : -1; b.y = W / 2;
     this.pauseT = 7; this.mode = 'kickoff'; this.setPiece = null;
@@ -670,7 +682,7 @@ class Match {
       const r = FM.random();
       if (r < pS) {
         opp.st.tackles++; O.stats.tackles++; this.dbg.tkW++;
-        if (FM.random() < 0.006) this.injure(c);
+        if (FM.random() < 0.006 * FM.injMul(c.p)) this.injure(c);
         if (FM.random() < 0.72) { this.possess(opp); }
         else { const b = this.ball; b.owner = null; b.vx = rnd(-4, 4); b.vy = rnd(-4, 4); this.lastSide = opp.side; this.possSide = opp.side; opp.noTouch = this.t + 0.3; }
         if (FM.random() < 0.08) this.ev('tackle', opp.side, `${surname(opp.name)} wins the ball from ${surname(c.name)}.`);
@@ -696,14 +708,15 @@ class Match {
       if (DT_.isUser) this.alerts.push({ type: 'red', ep: def });
       if (def.role === 'GK') this.replaceKeeper(DT_, def);
     }
-    if (FM.random() < 0.01) this.injure(att);
+    if (FM.random() < 0.01 * FM.injMul(att.p)) this.injure(att);
     if (inBox) this.penalty(att.side, att); else this.restart('free', att.side, att.x, att.y, att);
   }
 
   penalty(side, fouled) {
     const T = this.teams[side], O = this.teams[1 - side];
     let taker = null;
-    for (const p of T.players) if (p.onPitch && p.role !== 'GK' && !p.injured && (!taker || p.sho > taker.sho)) taker = p;
+    const pen = p => p.sho + (p.sp.dead ? 15 : 0) + (p.p.h ? p.p.h[3] - 11 : 0);
+    for (const p of T.players) if (p.onPitch && p.role !== 'GK' && !p.injured && (!taker || pen(p) > pen(taker))) taker = p;
     const gk = O.players.find(p => p.onPitch && p.role === 'GK');
     const goalX = side === 0 ? L : 0, spot = side === 0 ? L - 11 : 11;
     this.ev('pen', side, `Penalty to ${T.name}! ${surname(taker.name)} steps up.`, { pid: taker.id });
@@ -719,7 +732,7 @@ class Match {
     this.onResume = () => {
       this.penPending = false;
       const gkv = gk ? gk.gk : 35;
-      const pg = clamp(0.76 * (0.9 + taker.sho / 500) / pow(gkv / 70, 0.3), 0.55, 0.9);
+      const pg = clamp(0.76 * (0.9 + taker.sho / 500) / pow(gkv / 70, 0.3) + (taker.sp.dead ? 0.05 : 0) + (taker.p.h ? (taker.p.h[3] - 11) * 0.005 : 0), 0.55, 0.93);
       const r = FM.random();
       const outcome = r < pg ? 'goal' : r < pg + (1 - pg) * 0.7 ? 'saved' : 'miss';
       const ty = W / 2 + (FM.random() < 0.5 ? -1 : 1) * (outcome === 'miss' ? rnd(4.2, 7) : rnd(0.8, 3.2));
@@ -760,7 +773,7 @@ class Match {
     const T = this.teams[side]; T.formation = key;
     const slots = FORMATIONS[key], pl = T.players.filter(p => p.onPitch);
     const cand = [];
-    pl.forEach((p, j) => slots.forEach((s, i) => cand.push([i, j, compat(p.p.pos, s[0]) * 100 + p.p.ovr * 0.1])));
+    pl.forEach((p, j) => slots.forEach((s, i) => cand.push([i, j, FM.fitPos(p.p, s[0]) * 100 + p.p.ovr * 0.1])));
     cand.sort((a, b) => b[2] - a[2]);
     const su = new Set(), pu = new Set();
     for (const [i, j] of cand) { if (su.has(i) || pu.has(j)) continue; su.add(i); pu.add(j); this.applyRole(pl[j], key, i); }
@@ -787,7 +800,7 @@ class Match {
   aiSubFor(T, out) {
     if (T.subsLeft <= 0 || !T.benchP.length) return false;
     let best = null, bs = -1;
-    for (const p of T.benchP) { if (p.inj > 0 || p.susp > 0) continue; const s = compat(p.pos, out.role) * 100 + p.ovr * 0.3; if (s > bs) { bs = s; best = p; } }
+    for (const p of T.benchP) { if (p.inj > 0 || p.susp > 0) continue; const s = FM.fitPos(p, out.role) * 100 + p.ovr * 0.3; if (s > bs) { bs = s; best = p; } }
     if (!best) return false;
     return this.substitute(T.side, out.id, best.id);
   }
@@ -842,7 +855,7 @@ class Match {
     }
     const tp = h.stats.poss + a.stats.poss || 1;
     return {
-      score: [h.score, a.score], goals: this.goals, events: this.events, players,
+      score: [h.score, a.score], weather: this.weather, goals: this.goals, events: this.events, players,
       stats: [h, a].map(T => Object.assign({}, T.stats, { poss: Math.round(T.stats.poss / tp * 100) }))
     };
   }

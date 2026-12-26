@@ -1,5 +1,5 @@
 globalThis.FM=undefined;
-require('../data.js'); require('../engine.js');
+require('../data.js'); require('../people.js'); require('../engine.js');
 const FM=globalThis.FM;
 function mkPlayer(id,pos,q){const p={id,name:'P'+id+' X'+id,pos,form:6.5,fit:95,num:id%30,age:25};
  const pr=FM.PROFILE[pos]; for(const k of ['pac','sho','pas','dri','def','phy','gk']) p[k]=Math.max(20,Math.min(99,q+pr[k])); p.ovr=FM.calcOvr(p,pos); return p;}

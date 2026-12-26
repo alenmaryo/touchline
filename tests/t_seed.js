@@ -1,6 +1,6 @@
 // Seeded randomness, save format v2 and save files: node tests/t_seed.js
 const assert = require('assert');
-for (const f of ['data', 'pool', 'engine', 'game']) require('../' + f + '.js');
+for (const f of ['data', 'pool', 'people', 'engine', 'game']) require('../' + f + '.js');
 const FM = globalThis.FM, store = {};
 globalThis.localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } };
 let n = 0; const t = (name, f) => { f(); n++; console.log('ok  ' + name); };

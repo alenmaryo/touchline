@@ -1,6 +1,6 @@
 // Leagues with friends over a simulated network with delay: node tests/t_net.js
 const assert = require('assert');
-for (const f of ['data', 'pool', 'engine', 'game', 'draft', 'net']) require('../' + f + '.js');
+for (const f of ['data', 'pool', 'people', 'engine', 'game', 'draft', 'net']) require('../' + f + '.js');
 const FM = globalThis.FM, { MpHost, MpClient, frames, joiner } = FM.net;
 let n = 0; const t = (name, f) => { f(); n++; console.log('ok  ' + name); };
 
@@ -97,11 +97,17 @@ t('the host refuses everything that is not the sender\'s business', () => {
   const { w, a, b, c } = league(); const S = w.host.S, before = () => { FM.commitManager(S); return JSON.stringify([S.players, S.teams, S.fixtures, S.mgrs, S.round]); }, x = before(), A = S.teams[a.cl.S.user]; let bad = 0;
   const err = console.error; console.error = () => { bad++; };
   const own = A.squad[0], junk = [null, 1, 'x', [], {}, { t: 'x' }, { t: 'constructor' }, { t: 'hello' }, { t: 'club', i: A.id }, { t: 'force' }, { t: 'begin' }, { t: 'season' }, { t: 'speed', s: 1 }, { t: 'opts', o: { timer: 60 } }, { t: 'opts' }, { t: 'setup' }, { t: 'setup', seq: 1, d: { formation: 'constructor', lineup: [] } }, { t: 'setup', seq: 2, d: null }, { t: 'cmd', op: 'sub', a: [1, 2] },
-    { t: 'rpc', id: 1, op: 'quickSell', a: [own] }, { t: 'rpc', id: 2, op: 'toggleList', a: [own] }, { t: 'rpc', id: 3, op: 'setFocus', a: [own, 'pac'] }, { t: 'rpc', id: 4, op: 'makeOffer', a: [own, -5] }, { t: 'rpc', id: 5, op: 'makeOffer', a: [own, 'NaN'] }, { t: 'rpc', id: 6, op: 'makeOffer', a: [own, 1e12] }, { t: 'rpc', id: 7, op: 'startNextSeason' }, { t: 'rpc', id: 8, op: 'answerBid', a: [999, true] }, { t: 'rpc', id: 9 }];
+    { t: 'rpc', id: 1, op: 'quickSell', a: [own] }, { t: 'rpc', id: 2, op: 'toggleList', a: [own] }, { t: 'rpc', id: 3, op: 'setFocus', a: [own, 'pac'] }, { t: 'rpc', id: 4, op: 'makeOffer', a: [own, -5] }, { t: 'rpc', id: 5, op: 'makeOffer', a: [own, 'NaN'] }, { t: 'rpc', id: 6, op: 'makeOffer', a: [own, 1e12] }, { t: 'rpc', id: 7, op: 'startNextSeason' }, { t: 'rpc', id: 8, op: 'answerBid', a: [999, true] }, { t: 'rpc', id: 9 }, { t: 'rpc', id: 10, op: 'talk', a: [own, 'promise'] }, { t: 'rpc', id: 11, op: 'setLearn', a: [own, 'CM'] }, { t: 'rpc', id: 12, op: 'setMentor', a: [own, A.squad[1]] }, { t: 'rpc', id: 13, op: 'talk', a: ['__proto__', 'x'] }, { t: 'rpc', id: 14, op: 'setLearn', a: [S.teams[b.cl.S.user].squad.find(i => S.players[i].pos !== 'GK'), '__proto__'] }];
   for (const j of junk) b.raw(j); w.run(1500); console.error = err;
   assert.strictEqual(before(), x); assert.strictEqual(w.host.stage, 'hub'); assert.strictEqual(w.host.opts.timer, 0); assert.strictEqual(bad, 0, 'nothing threw');
   const T = S.teams[b.cl.S.user], good = T.lineup.slice(); b.raw({ t: 'setup', seq: 5, d: { formation: '4-4-2', lineup: [own, own, ...good.slice(2)], tactics: { mentality: 99, tempo: 1, x: 1 }, training: 'constructor', intensity: 'high' } }); w.run(500);
   assert.deepStrictEqual(T.lineup.slice(0, 2), [null, null]); assert.strictEqual(T.tactics.mentality, 0); assert.strictEqual(T.tactics.tempo, 1); assert.strictEqual(T.tactics.x, undefined); assert.strictEqual(T.training, 'balanced'); assert.strictEqual(T.intensity, 'high');
+});
+t('talks, mentors, new positions and the forecast work for a guest', () => {
+  const { w, b, c } = league(); const S = w.host.S, T = S.teams[b.cl.S.user], sq = FM.squadOf(S, T).filter(p => p.pos !== 'GK'), kid = sq[0], old = sq[1]; kid.age = 19; kid.pos = 'LB'; old.age = 31; old.xp = 70; w.host.changed(); w.run(300); let r;
+  b.cl.call('setLearn', [kid.id, 'CB'], x => { r = x; }); w.run(500); assert(r.ok, r.msg); b.cl.call('setMentor', [kid.id, old.id], x => { r = x; }); w.run(500); assert(r.ok, r.msg); b.cl.call('talk', [kid.id, 'promise'], x => { r = x; }); w.run(500); assert(r.ok, r.msg);
+  const seen = b.cl.S.players[kid.id]; assert.deepStrictEqual([seen.learn, seen.men, seen.prom != null], [['CB', 0], old.id, true]); b.cl.call('talk', [kid.id, 'praise'], x => { r = x; }); w.run(500); assert(!r.ok); same(w, b); same(w, c);
+  const nf = FM.nextFixture(b.cl.S); assert.strictEqual(b.cl.S.seed, undefined); assert.strictEqual(FM.skyOf(b.cl.S, nf.round, nf.m), FM.skyOf(S, nf.round, nf.m));
 });
 t('quick line-up changes on a slow line are not undone by late answers', () => {
   const { w, c } = league(); const S = c.cl.S, T = () => c.cl.S.teams[c.cl.S.user]; c.cl.sendSetup();

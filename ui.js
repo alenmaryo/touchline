@@ -22,6 +22,7 @@ const formChips = f => f.length ? `<span class="fm">${f.map(x => `<i class="${x}
 FM.h = { ovr, posChip, kit, dot, bar, fitCls, surname, formChips, ovrCls };
 
 function toast(msg) {
+  D.querySelectorAll('.toast').forEach(t => t.remove());
   const t = D.createElement('div'); t.className = 'toast'; t.textContent = msg; D.body.appendChild(t);
   setTimeout(() => t.remove(), 2600);
 }
@@ -35,10 +36,18 @@ const ICON = {
   squad: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14c3 0 5 2 5 5"/>',
   tactics: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h18"/><circle cx="12" cy="12" r="3"/><path d="M8 3v3M16 3v3M8 21v-3M16 21v-3"/>',
   league: '<path d="M7 4h10v5a5 5 0 01-10 0V4z"/><path d="M7 6H4a3 3 0 003 4M17 6h3a3 3 0 01-3 4"/><path d="M12 14v4M8 21h8"/>',
+  clear: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>',
+  heat: '<path d="M10 13.5V5a2 2 0 014 0v8.5a4 4 0 11-4 0z"/><path d="M12 9v8"/>',
+  rain: '<path d="M7 14a4 4 0 010-8 5 5 0 019.6 1A3.5 3.5 0 0117 14z"/><path d="M8 17l-1 3M12.5 17l-1 3M17 17l-1 3"/>',
+  snow: '<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9"/>',
+  wind: '<path d="M3 9h11a2 2 0 10-2-2M3 13h15a2 2 0 11-2 2M3 17h7"/>',
   market: '<path d="M4 8h13l-3-3M20 16H7l3 3"/>',
   club: '<path d="M3 10l9-6 9 6"/><path d="M5 10v9M19 10v9M9 19v-6h6v6M3 19h18"/>'
 };
 const icon = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
+
+const WX_NOTE = { clear: 'No effect on play.', rain: 'Passes are less accurate. Suits powerful players, not technical ones.', heat: 'Players tire faster.', snow: 'Passing suffers most. Suits powerful players, not quick or technical ones.', wind: 'High and long balls are hard to control.' };
+FM.h.weather = (w, note) => FM.WEATHER[w] ? `<span class="wx">${icon(w)}${FM.WEATHER[w]}${note ? ' · ' + WX_NOTE[w] : ''}</span>` : '';
 
 // ---------- render core ----------
 function render(keepScroll) {
@@ -168,6 +177,7 @@ function homeHTML(S, T) {
       <div style="text-align:center;font-size:15px;margin-bottom:8px"><b>${esc(opp.name)}</b> <span class="mute">· ${orow.pos}${['th','st','nd','rd'][(orow.pos % 10 < 4 && (orow.pos < 11 || orow.pos > 13)) ? orow.pos % 10 : 0]} · ${orow.pts} pts</span></div>
       <div class="cmp"><b class="num">${mine.toFixed(1)}</b><div class="tr"><i style="width:${mine / tot * 100}%;background:var(--acc)"></i><i style="width:${theirs / tot * 100}%;background:#5a6f62"></i></div><b class="num" style="text-align:right">${theirs.toFixed(1)}</b></div>
       <div class="row" style="justify-content:space-between;font-size:13px;color:var(--mute);margin-bottom:12px"><span>Your XI</span><span>Opponent form ${formChips(orow.form)}</span><span>Their XI</span></div>
+      <div class="mute" style="font-size:13px;margin-bottom:8px">${FM.h.weather(FM.skyOf(S, nf.round, m), true)}</div>
       ${star ? `<div style="font-size:13px;color:var(--mute);margin-bottom:12px">Danger man: <b style="color:var(--ink)">${esc(star.name)}</b> ${posChip(star.pos)} ${star.ovr}</div>` : ''}
       ${bad.length ? `<div class="alert bad" style="margin-bottom:12px"><div class="sp">${bad.length} unavailable in your XI (${esc(bad.map(p => surname(p.name)).join(', '))})</div><button class="btn sm" data-a="autofix">Auto-fix</button></div>` : ''}
       ${FM.mp ? FM.mp.readyButton('sp') : `<div class="row"><button class="btn pri sp" data-a="play" style="min-height:52px;font-size:17px">Play match</button><button class="btn" data-a="simInstant" style="min-height:52px">Sim</button></div>`}
@@ -197,10 +207,12 @@ function miniTable(S, tab) {
 A.autofix = () => { const S = FM.S, T = S.teams[S.user]; const n = FM.fixLineup(S, T); FM.save(); toast(n ? 'Lineup fixed.' : 'Lineup is fine.'); render(true); };
 
 // ---------- squad ----------
+const altPos = p => (p.alt || []).map(posChip).join('');
 function statusPills(p, T) {
   let s = '';
   if (p.inj > 0) s += `<span class="pill bad">INJ ${p.inj}</span>`;
   if (p.susp > 0) s += `<span class="pill bad">BAN ${p.susp}</span>`;
+  if (p.wants) s += `<span class="pill bad">WANTS OUT</span>`; else if (T && p.mor < 38) s += `<span class="pill bad">UNHAPPY</span>`;
   if (p.listed) s += `<span class="pill acc">FOR SALE</span>`;
   if (T && T.lineup.includes(p.id)) s += `<span class="pill good">XI</span>`;
   return s;
@@ -209,29 +221,56 @@ function squadHTML(S, T) {
   let pl = FM.squadOf(S, T);
   if (UI.sq.grp) pl = pl.filter(p => FM.GROUP[p.pos] === UI.sq.grp);
   const key = UI.sq.sort;
-  pl.sort((a, b) => key === 'pos' ? FM.POS_ORDER.indexOf(a.pos) - FM.POS_ORDER.indexOf(b.pos) || b.ovr - a.ovr : key === 'age' ? a.age - b.age : key === 'fit' ? b.fit - a.fit : key === 'form' ? b.form - a.form : b.ovr - a.ovr);
+  pl.sort((a, b) => key === 'pos' ? FM.POS_ORDER.indexOf(a.pos) - FM.POS_ORDER.indexOf(b.pos) || b.ovr - a.ovr : key === 'age' ? a.age - b.age : key === 'fit' ? b.fit - a.fit : key === 'form' ? b.form - a.form : key === 'mood' ? a.mor - b.mor : b.ovr - a.ovr);
   const grp = (v, l) => `<button class="chip ${UI.sq.grp === v ? 'on' : ''}" data-a="sqgrp" data-v="${v}">${l}</button>`;
   const srt = (v, l) => `<button class="${UI.sq.sort === v ? 'on' : ''}" data-a="sqsort" data-v="${v}">${l}</button>`;
   return `<div class="sec"><h2>Squad</h2><span class="micro">${pl.length} players · Wages ${fmtM(FM.wageBill(S, T))}/match</span></div>
    <div class="chips">${grp('', 'All')}${grp('GK', 'GK')}${grp('DEF', 'DEF')}${grp('MID', 'MID')}${grp('FWD', 'FWD')}</div>
-   <div class="seg">${srt('ovr', 'OVR')}${srt('pos', 'Pos')}${srt('age', 'Age')}${srt('fit', 'Fit')}${srt('form', 'Form')}</div>
-   <div class="card flush plist">${pl.map(p => `<button class="pl ${!FM.avail(p) ? 'dim' : ''}" data-a="player" data-id="${p.id}"><span class="n">${p.num}</span><div><div class="nm">${esc(p.name)} ${statusPills(p, T)}</div><div class="sl">${posChip(p.pos)}<span>${p.age}y</span><span class="row" style="gap:4px">Fit ${bar(p.fit, fitCls(p.fit))}</span><span>Form ${p.form.toFixed(1)}</span></div></div><div class="rt">${ovr(p.ovr)}</div></button>`).join('')}</div>`;
+   <div class="seg">${srt('ovr', 'OVR')}${srt('pos', 'Pos')}${srt('age', 'Age')}${srt('fit', 'Fit')}${srt('form', 'Form')}${srt('mood', 'Mood')}</div>
+   <div class="card flush plist">${pl.map(p => `<button class="pl ${!FM.avail(p) ? 'dim' : ''}" data-a="player" data-id="${p.id}"><span class="n">${p.num}</span><div><div class="nm">${esc(p.name)} ${statusPills(p, T)}</div><div class="sl">${posChip(p.pos)}${altPos(p)}<span>${p.age}y</span><span class="row" style="gap:4px">Fit ${bar(p.fit, fitCls(p.fit))}</span>${key === 'mood' ? `<span>${FM.moodOf(p)}</span>` : `<span>Form ${p.form.toFixed(1)}</span>`}</div></div><div class="rt">${ovr(p.ovr)}</div></button>`).join('')}</div>`;
 }
 A.sqgrp = d => { UI.sq.grp = d.v; render(true); };
 A.sqsort = d => { UI.sq.sort = d.v; render(true); };
 A.player = d => openSheet({ type: 'player', id: +d.id });
 
+// Who he is: character, specialities, mood, experience and how his rating has moved.
+function personHTML(S, p, mine) {
+  if (!p.h) return '';
+  const per = FM.persona(p), past = (p.hist || []).slice(-6);
+  return `<div class="card person"><div class="row"><div class="sp"><div class="micro">Character</div><b>${per}</b></div>${mine ? `<div style="text-align:right"><div class="micro">Mood</div><b style="color:${p.mor >= 60 ? 'var(--good)' : p.mor >= 45 ? 'var(--ink)' : p.mor >= 30 ? 'var(--acc)' : 'var(--bad)'}">${FM.moodOf(p)}</b></div>` : ''}</div>
+    <div class="mute">${FM.PERSONA_NOTE[per]}${mine ? ' ' + FM.moodWhy(S, p) : ''}</div>
+    ${p.sp.map(k => `<div><span class="pill acc">${FM.SPECIAL[k].label}</span> <span class="mute">${FM.SPECIAL[k].note}</span></div>`).join('')}
+    <div class="row"><span class="micro">Experience</span>${bar(p.xp, 'blue')}<b class="num">${Math.round(p.xp)}</b></div>
+    ${past.length ? `<div class="row"><span class="micro">Rating</span><span class="num">${past.concat(p.ovr).map((v, i, a) => `<span style="color:${i && v > a[i - 1] ? 'var(--good)' : i && v < a[i - 1] ? 'var(--bad)' : 'inherit'}">${v}</span>`).join(' <span class="mute">›</span> ')}</span></div>` : ''}</div>`;
+}
+// What you can do for him: a new position, a mentor, a talk.
+function careHTML(S, p) {
+  const chip = (a, x, l, on, dis) => `<button class="chip ${on ? 'on' : ''}" data-a="${a}" data-id="${p.id}" ${x} ${dis ? 'disabled' : ''}>${l}</button>`;
+  const can = p.pos === 'GK' || (p.alt || []).length >= 2 ? [] : FM.POS_ORDER.filter(k => k !== 'GK' && FM.fitPos(p, k) < 1 && !(p.alt || []).includes(k)).sort((a, b) => FM.compat(p.pos, b) - FM.compat(p.pos, a)).slice(0, 5);
+  if (p.learn && !can.includes(p.learn[0])) can.push(p.learn[0]);
+  const sq = FM.squadOf(S, S.teams[S.user]), men = p.men != null && S.players[p.men], taken = new Set(sq.map(x => x.men));
+  const old = p.age <= 23 && !men ? sq.filter(m => FM.canMentor(m, p) && !taken.has(m.id)).sort((a, b) => b.xp - a.xp).slice(0, 6) : [], ready = FM.talkReady(S, p);
+  return `${can.length ? `<div class="card person"><div class="micro">New position${p.learn ? ` · learning ${p.learn[0]} ${Math.round(p.learn[1])}%` : ''}</div>${p.learn ? bar(p.learn[1]) : ''}<div class="chips">${can.map(k => chip('learn', `data-k="${k}"`, k, p.learn && p.learn[0] === k)).join('')}${p.learn ? chip('learn', 'data-k=""', 'Stop') : ''}</div><div class="mute">Takes two to four months. He develops a little slower meanwhile.</div></div>` : ''}
+   ${p.age <= 23 ? `<div class="card person"><div class="micro">Mentor</div>${men ? `<div class="row"><span class="sp"><b>${esc(men.name)}</b> <span class="mute">· ${FM.persona(men)}</span></span><button class="btn sm" data-a="mentor" data-id="${p.id}" data-m="">End</button></div>` : old.length ? `<div class="chips">${old.map(m => chip('mentor', `data-m="${m.id}"`, `${esc(surname(m.name))} · ${FM.persona(m)}`)).join('')}</div>` : '<div class="mute">Nobody free is experienced enough (27 or older).</div>'}<div class="mute">He slowly takes over his mentor's character, good or bad.</div></div>` : ''}
+   <div class="card person"><div class="micro">Talk to him</div><div class="chips">${chip('talk', 'data-k="praise"', 'Praise', 0, !ready)}${chip('talk', 'data-k="promise"', p.prom ? 'Promised playing time' : 'Promise playing time', p.prom, !ready || p.prom)}${chip('talk', 'data-k="warn"', 'Demand more', 0, !ready)}</div>${ready ? '' : '<div class="mute">You spoke to him recently. Give it a few matchdays.</div>'}</div>`;
+}
+const told = r => { toast(r.msg || 'Done.'); render(true); };
+A.learn = d => ask('setLearn', [+d.id, d.k || null], told);
+A.mentor = d => ask('setMentor', [+d.id, d.m ? +d.m : null], told);
+A.talk = d => ask('talk', [+d.id, d.k], told);
 FM.sheets.player = function (s) {
   const S = FM.S, p = S.players[s.id]; if (!p) return '';
   const T = S.teams[S.user], mine = p.tid === S.user;
   const keys = p.pos === 'GK' ? [['gk', 'GK'], ['phy', 'PHY'], ['pas', 'PAS'], ['pac', 'PAC']] : [['pac', 'PAC'], ['sho', 'SHO'], ['pas', 'PAS'], ['dri', 'DRI'], ['def', 'DEF'], ['phy', 'PHY']];
   const st = p.stats, club = p.tid >= 0 ? S.teams[p.tid].name : 'Free agent';
-  return `<div class="hd">${s.from != null ? `<button class="x" data-a="clubback" data-t="${s.from}" aria-label="Back to squad">‹</button>` : ''}<div class="sp"><h2>${esc(p.name)}</h2><div class="mute" style="font-size:14px">${posChip(p.pos)} &nbsp;${p.age} years · ${esc(club)}</div></div><button class="x" data-a="closeSheet" aria-label="Close">×</button></div>
+  return `<div class="hd">${s.from != null ? `<button class="x" data-a="clubback" data-t="${s.from}" aria-label="Back to squad">‹</button>` : ''}<div class="sp"><h2>${esc(p.name)}</h2><div class="mute" style="font-size:14px">${posChip(p.pos)}${altPos(p)} &nbsp;${p.age} years · ${esc(club)}</div></div><button class="x" data-a="closeSheet" aria-label="Close">×</button></div>
    <div class="row" style="align-items:flex-end;gap:18px;margin:6px 0 10px"><div><div class="micro">Overall</div><div class="big-ovr acc">${p.ovr}</div></div><div><div class="micro">Potential</div><div class="big-ovr" style="color:var(--mute)">${p.pot}</div></div><div class="sp"></div><div style="text-align:right"><div class="micro">Value</div><b class="num" style="font-size:20px">${fmtM(p.value)}</b><div class="mute" style="font-size:12px">Wage ${fmtM(p.wage)}/match</div></div></div>
    ${keys.map(([k, l]) => `<div class="att"><span class="micro">${l}</span>${bar(p[k], p[k] >= 75 ? '' : p[k] >= 55 ? 'blue' : 'warn')}<b class="num">${p[k]}</b></div>`).join('')}
    <div class="grid2" style="margin:12px 0"><div class="card"><div class="micro">Condition</div><div class="row" style="margin-top:6px">${bar(p.fit, fitCls(p.fit))}<b class="num">${p.fit}%</b></div><div class="mute" style="font-size:12px;margin-top:6px">Form ${p.form.toFixed(1)} ${p.inj > 0 ? '· Injured ' + p.inj : ''}${p.susp > 0 ? '· Banned ' + p.susp : ''}</div></div>
    <div class="card"><div class="micro">This season</div><div class="num" style="font-size:15px;margin-top:6px"><b>${st.apps}</b> apps · <b>${st.goals}</b> goals · <b>${st.assists}</b> ast</div><div class="mute" style="font-size:12px;margin-top:6px">Avg rating ${st.apps ? (st.rsum / st.apps).toFixed(2) : '-'}</div></div></div>
+   ${personHTML(S, p, mine)}
    ${mine ? `<div class="card" style="margin-bottom:10px"><div class="micro">Individual training${p.focus ? ' · ' + p.focus.toUpperCase() : ''}</div><div class="chips" style="margin-top:6px">${(p.pos === 'GK' ? [['gk', 'GK'], ['phy', 'PHY']] : [['pac', 'PAC'], ['sho', 'SHO'], ['pas', 'PAS'], ['dri', 'DRI'], ['def', 'DEF'], ['phy', 'PHY']]).map(([k, l]) => `<button class="chip ${p.focus === k ? 'on' : ''}" data-a="focus" data-id="${p.id}" data-k="${k}">${l}</button>`).join('')}${p.focus ? `<button class="chip" data-a="focus" data-id="${p.id}" data-k="">None</button>` : ''}</div></div>` : ''}
+   ${mine ? careHTML(S, p) : ''}
    ${mine ? `<div class="row"><button class="btn sp" data-a="listp" data-id="${p.id}">${p.listed ? 'Remove from sale list' : 'List for sale'}</button><button class="btn bad" data-a="quicksell" data-id="${p.id}">Sell now ${fmtM(Math.round(Math.min(p.value * FM.formMul(p) * 0.8, p.paid != null ? p.paid : Infinity) * 20) / 20)}</button></div>`
      : `<button class="btn pri block" data-a="offer" data-id="${p.id}">Make an offer · asking ${fmtM(FM.askPrice(S, p))}</button>`}`;
 };
@@ -246,7 +285,7 @@ function tacticsHTML(S, T) {
   const chips = slots.map((s, i) => {
     const id = T.lineup[i], p = id != null ? S.players[id] : null;
     if (!p) return `<button class="tchip" style="left:${s[2] * 100}%;top:${(1 - s[1]) * 100}%" data-a="slot" data-i="${i}"><span class="c" style="background:#0b1510">+</span><span class="l">${s[0]}</span></button>`;
-    const c = FM.compat(p.pos, s[0]);
+    const c = FM.fitPos(p, s[0]);
     const sel = UI.sel && UI.sel.k === 'slot' && UI.sel.i === i;
     return `<button class="tchip ${sel ? 'sel' : ''} ${!FM.avail(p) ? 'out' : ''}" style="left:${s[2] * 100}%;top:${(1 - s[1]) * 100}%" data-a="slot" data-i="${i}"><span class="c ${c >= 1 ? '' : c >= .85 ? 'mid' : 'far'}" style="background:${T.c1};color:${FM.h.contrast ? FM.h.contrast(T.c1) : '#fff'}">${p.num}</span><span class="l">${esc(surname(p.name))}</span><span class="o">${p.ovr}</span></button>`;
   }).join('');
@@ -266,7 +305,7 @@ function tacticsHTML(S, T) {
     ${seg('width', { label: 'Width', opts: [[-1, 'Narrow'], [0, 'Normal'], [1, 'Wide']] })}
    </div>
    <div class="sec"><h2>Reserves</h2><span class="micro">${bench.length} players</span></div>
-   <div class="card flush plist">${bench.map(p => `<button class="pl ${UI.sel && UI.sel.k === 'bench' && UI.sel.id === p.id ? 'sel' : ''} ${!FM.avail(p) ? 'dim' : ''}" data-a="bench" data-id="${p.id}"><span class="n">${p.num}</span><div><div class="nm">${esc(p.name)} ${statusPills(p, null)}</div><div class="sl">${posChip(p.pos)}<span>${p.age}y</span><span class="row" style="gap:4px">Fit ${bar(p.fit, fitCls(p.fit))}</span><span>Form ${p.form.toFixed(1)}</span></div></div><div class="rt">${ovr(p.ovr)}</div></button>`).join('')}</div>`;
+   <div class="card flush plist">${bench.map(p => `<button class="pl ${UI.sel && UI.sel.k === 'bench' && UI.sel.id === p.id ? 'sel' : ''} ${!FM.avail(p) ? 'dim' : ''}" data-a="bench" data-id="${p.id}"><span class="n">${p.num}</span><div><div class="nm">${esc(p.name)} ${statusPills(p, null)}</div><div class="sl">${posChip(p.pos)}${altPos(p)}<span>${p.age}y</span><span class="row" style="gap:4px">Fit ${bar(p.fit, fitCls(p.fit))}</span><span>Form ${p.form.toFixed(1)}</span></div></div><div class="rt">${ovr(p.ovr)}</div></button>`).join('')}</div>`;
 }
 FM.h.contrast = c => { const v = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); return (v[0] * 299 + v[1] * 587 + v[2] * 114) / 1000 > 150 ? '#0b1510' : '#fff'; };
 A.formation = d => { const S = FM.S, T = S.teams[S.user]; FM.setFormation(S, T, d.k); UI.sel = null; FM.save(); render(true); };
@@ -446,7 +485,7 @@ function clubHTML(S, T) {
    <section><div class="sec"><h2>Training</h2></div><div class="card" style="margin-top:8px"><div class="micro" style="margin-bottom:6px">Team focus</div><div class="chips">${train.map(([v, l]) => `<button class="chip ${T.training === v ? 'on' : ''}" data-a="training" data-v="${v}">${l}</button>`).join('')}</div>
      <div class="micro" style="margin:14px 0 6px">Intensity</div><div class="chips">${Object.entries(FM.INTENSITY).map(([v, o]) => `<button class="chip ${ti.intensity === v ? 'on' : ''}" data-a="intensity" data-v="${v}">${o.label}</button>`).join('')}</div>
      <div class="mute" style="font-size:13px;margin-top:8px">${esc(FM.INTENSITY[ti.intensity].note)}.</div>
-     <div class="mute" style="font-size:13px;margin-top:8px">Young players improve fastest. Fitness focus speeds up recovery between matches.</div></div>
+     <div class="mute" style="font-size:13px;margin-top:8px">Players develop every week: young ones fastest, and most of all when they play. Fitness focus speeds up recovery between matches.</div></div>
      <div class="grid2" style="margin-top:8px">
       <div class="card"><div class="micro">Coaching staff</div><div class="num" style="font-size:20px;font-weight:800;margin:4px 0">Level ${ti.coach}/${FM.COACH_MAX}</div><div class="mute" style="font-size:12.5px">+${Math.round((ti.coachMul - 1) * 100)}% progress · ${ti.slots} individual plans</div>${ti.coachCost != null ? `<button class="btn sm block" style="margin-top:8px" data-a="upCoach">Upgrade · ${fmtM(ti.coachCost)}</button>` : '<div class="mute" style="margin-top:8px;font-size:12.5px">Best staff</div>'}</div>
       <div class="card"><div class="micro">Academy</div><div class="num" style="font-size:20px;font-weight:800;margin:4px 0">Level ${ti.academy}/${FM.ACADEMY_MAX}</div><div class="mute" style="font-size:12.5px">${ti.academy ? 'Raises potential of players 21 and under each summer' : 'Not built yet'}</div>${ti.academyCost != null ? `<button class="btn sm block" style="margin-top:8px" data-a="upAcademy">${ti.academy ? 'Upgrade' : 'Build'} · ${fmtM(ti.academyCost)}</button>` : '<div class="mute" style="margin-top:8px;font-size:12.5px">Best academy</div>'}</div></div>

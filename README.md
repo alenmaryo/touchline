@@ -51,7 +51,10 @@ There is no game server: browsers connect to each other with WebRTC. The free pu
 - Tick-based 2D match engine: 22 players, shots, tackles, fouls, cards, penalties, corners, injuries, substitutions
 - Formations (4-4-2, 4-3-3, 4-2-3-1, 3-5-2, 5-3-2, 4-1-4-1) and live tactics
 - Statistical simulation for AI-vs-AI matches
-- Transfer market, finances, player progression, retirements and regens
+- Players with character: personality, specialities, experience and morale. They develop week by week, depending on age, playing time and professionalism
+- Teach a player a new position, give a youngster a mentor, talk to your players and keep your promises
+- Weather that changes how a match plays, with a forecast before you pick the team
+- Transfer market, finances, retirements and regens
 - Multi-season career with autosave
 
 ## Files
@@ -61,12 +64,13 @@ There is no game server: browsers connect to each other with WebRTC. The free pu
 - `tools/` – converter for real-player data
 - `engine.js` – match simulation
 - `game.js` – world, season loop, transfers, saves
+- `people.js` – personality, specialities, morale, development, mentoring, weather
 - `draft.js` – the draft: pool, order, spending cap and computer picks
 - `net.js` – leagues with friends: host, client and protocol, without any network or screen code
 - `mp_ui.js` – connections (PeerJS) and screens for leagues with friends; `peerjs.min.js` is PeerJS 1.5.5 (MIT)
 - `ui.js`, `match_ui.js` – screens and canvas match renderer
 - `boot.js` – startup
-- `tests/run.js` – assertion tests with a seeded RNG (`node tests/run.js`); `t_seed.js` covers replays and save files, `t_net.js` leagues with friends over a simulated network; the other `t_*.js` are stat-printing calibration scripts
+- `tests/run.js` – assertion tests with a seeded RNG (`node tests/run.js`); `t_seed.js` covers replays and save files, `t_people.js` players and their development, `t_net.js` leagues with friends over a simulated network; the other `t_*.js` are stat-printing calibration scripts
 
 ## License
 

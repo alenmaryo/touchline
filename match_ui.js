@@ -148,7 +148,7 @@ FM.renderMatch = function () {
    <div class="sb"><div class="t">${H.kit(T0.color)}<b>${esc(T0.short)}</b></div><div class="sc"><span id="s0">${T0.score}</span><small id="clk">${m.clockStr()}'</small><span id="s1">${T1.score}</span></div><div class="t r">${H.kit(T1.color)}<b>${esc(T1.short)}</b></div></div>
    ${M.mp ? '<div class="mpbar" id="mpbar"></div>' : ''}
    <div class="mgrid">
-    <div class="pitchcol"><div class="pitchwrap"><canvas id="pc" aria-label="Match pitch"></canvas><div id="ovl"></div><div id="pinfo"></div><div id="boxes"></div></div>
+    <div class="pitchcol"><div class="pitchwrap"><canvas id="pc" aria-label="Match pitch"></canvas><div id="ovl"></div><div id="pinfo"></div><div id="boxes"></div>${m.weather !== 'clear' ? `<div class="wxbadge">${H.weather(m.weather)}</div>` : ''}</div>
      <div class="ctl"><button class="btn" id="bpause" data-a="mpause">Pause</button><div class="sp1">${SPLAB.slice(0, M.mp ? 4 : 5).map((l, i) => `<button class="${M.speed === i ? 'on' : ''}" data-a="mspeed" data-i="${i}">${l}</button>`).join('')}</div><button class="btn" data-a="manage" id="bman" ${M.mp && !M.mine ? 'disabled' : ''}>Manage</button></div></div>
     <div class="side"><div class="mtabs">${[['feed', 'Live'], ['stats', 'Stats'], ['squad', M.mp && !M.mine ? 'Home team' : 'My team']].map(([k, l]) => `<button class="${M.tab === k ? 'on' : ''}" data-a="mtab" data-v="${k}">${l}</button>`).join('')}</div><div id="mpanel"></div></div>
    </div></div>`;
@@ -215,6 +215,7 @@ function showPre() {
   box(`<div class="micro">Matchday ${p.round + 1} · ${p.userSide === 0 ? 'Home' : 'Away'}</div>
    <h2>${esc(m.teams[0].name)}<br><span class="mute" style="font-size:.6em">vs</span><br>${esc(m.teams[1].name)}</h2>
    <div class="mute" style="font-size:14px">You: ${you.formation} · rating ${mine.toFixed(1)} &nbsp;|&nbsp; They: ${opp.formation} · ${theirs.toFixed(1)}</div>
+   <div class="mute" style="font-size:14px">${H.weather(m.weather, true)}</div>
    <div class="row" style="flex-wrap:wrap;justify-content:center"><button class="btn pri" data-a="kickoff" style="min-height:52px;padding:0 28px;font-size:18px">Kick off</button><button class="btn" data-a="manage">Tactics</button><button class="btn ghost" data-a="leaveMatch">Back</button></div>`);
 }
 A.kickoff = () => { const M = UI.m; M.started = true; M.paused = false; box(''); syncCtl(); };
@@ -427,7 +428,7 @@ function reportBody(data, forSheet) {
   const motm = all[0];
   const key = data.events.filter(e => ['goal', 'yellow', 'red', 'sub', 'injury', 'pen'].includes(e.type));
   return `<section class="card"><div class="hero-score"><div class="tn">${H.kit(colors[0])}${esc(Hm.name)}</div><div class="s">${data.score[0]}-${data.score[1]}</div><div class="tn">${H.kit(colors[1])}${esc(Aw.name)}</div></div>
-   <div class="scorers"><div>${goals.filter(e => e.side === 0).map(line).join('') || '&nbsp;'}</div><div>${goals.filter(e => e.side === 1).map(line).join('') || '&nbsp;'}</div></div></section>
+   <div class="scorers"><div>${goals.filter(e => e.side === 0).map(line).join('') || '&nbsp;'}</div><div>${goals.filter(e => e.side === 1).map(line).join('') || '&nbsp;'}</div></div>${data.weather ? `<div class="mute" style="font-size:13px;margin-top:10px;text-align:center">${H.weather(data.weather)}</div>` : ''}</section>
    ${motm ? `<section class="card"><div class="micro">Man of the match</div><div class="row" style="margin-top:6px"><b class="sp" style="font-size:18px">${esc(pname(motm.id))}</b><span class="ovr e" style="min-width:48px">${motm.rating.toFixed(1)}</span></div></section>` : ''}
    <section class="card">${bar('Possession', st[0].poss, st[1].poss, true)}${bar('Shots', st[0].shots, st[1].shots)}${bar('On target', st[0].sot, st[1].sot)}${bar('Pass accuracy', acc(st[0]), acc(st[1]), true)}${bar('Tackles', st[0].tackles, st[1].tackles)}${bar('Corners', st[0].corners, st[1].corners)}${bar('Fouls', st[0].fouls, st[1].fouls)}${bar('Yellow cards', st[0].yellow, st[1].yellow)}</section>
    <section><div class="sec"><h2>Your players</h2></div><div class="card flush plist" style="margin-top:8px">${mine.map(l => { const p = S.players[l.id]; return p ? `<div class="pl" style="grid-template-columns:1fr auto"><div><div class="nm">${esc(p.name)} ${l.goals ? `<span class="pill good">${l.goals} goal${l.goals > 1 ? 's' : ''}</span>` : ''}${l.assists ? `<span class="pill good">${l.assists} ast</span>` : ''}${l.yc ? '<span class="pill acc">YC</span>' : ''}${l.red ? '<span class="pill bad">RED</span>' : ''}${l.injured ? '<span class="pill bad">INJ</span>' : ''}</div><div class="sl">${H.posChip(p.pos)}<span>${l.mins} min</span><span>${l.shots} sh</span><span>${l.tackles} tk</span>${l.saves ? `<span>${l.saves} sv</span>` : ''}</div></div><span class="ovr ${l.rating >= 8 ? 'e' : l.rating >= 6.8 ? 'g' : l.rating >= 6 ? 'o' : ''}" style="min-width:44px">${l.rating.toFixed(1)}</span></div>` : ''; }).join('')}</div></section>

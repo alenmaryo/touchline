@@ -242,3 +242,8 @@ h1,h2,h3{font-family:var(--disp);font-weight:800;letter-spacing:.02em;text-trans
 .card.turn{border-color:var(--acc);background:#1d2414}
 .pl[disabled]{cursor:default;color:inherit}
 .pl .sl>span{white-space:nowrap}.pl .sl{flex-wrap:wrap;row-gap:2px}
+/* players as people, weather */
+.wx{display:inline-flex;align-items:center;gap:6px}.wx svg{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.wxbadge{position:absolute;right:8px;top:8px;padding:3px 9px;border-radius:999px;background:rgba(9,17,13,.72);font-size:12px;font-weight:700;pointer-events:none}
+.person{display:flex;flex-direction:column;gap:8px;margin-bottom:10px;font-size:14px}.person .mute{font-size:13px}.person .pill{margin-right:4px}
+.chip:disabled{opacity:.45}

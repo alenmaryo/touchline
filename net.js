@@ -256,6 +256,9 @@ class MpHost {
     else if (d.op === 'toggleList') { if (own) { run(() => FM.toggleList(S, p.id)); r = { ok: true }; } }
     else if (d.op === 'answerBid') r = run(() => FM.answerBid(S, a[0], a[1] === true));
     else if (d.op === 'setFocus') { if (own) r = run(() => FM.setFocus(S, p.id, typeof a[1] === 'string' ? a[1] : null)); }
+    else if (d.op === 'talk') r = run(() => FM.talk(S, a[0], a[1]));
+    else if (d.op === 'setLearn') r = run(() => FM.setLearn(S, a[0], typeof a[1] === 'string' ? a[1] : null));
+    else if (d.op === 'setMentor') r = run(() => FM.setMentor(S, a[0], int(a[1], 0, 1e9) ? a[1] : null));
     else if (d.op === 'upgradeCoach') r = run(() => FM.upgradeCoach(S));
     else if (d.op === 'upgradeAcademy') r = run(() => FM.upgradeAcademy(S));
     this.changed(); reply(r);
