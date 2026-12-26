@@ -1,6 +1,6 @@
 // Leagues with friends over a simulated network with delay: node tests/t_net.js
 const assert = require('assert');
-for (const f of ['data', 'pool', 'engine', 'game', 'net']) require('../' + f + '.js');
+for (const f of ['data', 'pool', 'engine', 'game', 'draft', 'net']) require('../' + f + '.js');
 const FM = globalThis.FM, { MpHost, MpClient, frames, joiner } = FM.net;
 let n = 0; const t = (name, f) => { f(); n++; console.log('ok  ' + name); };
 
@@ -114,6 +114,22 @@ t('a hosted league can be saved, reopened and joined late', () => {
   const a2 = w2.join('Ana', 0, true), b2 = w2.join('Bob', 50), d = w2.join('Deniz', 50); w2.run(500); assert.strictEqual(w2.host.S.round, 1); assert.strictEqual(a2.cl.S.user, a.cl.S.user); same(w2, a2); same(w2, b2);
   assert.strictEqual(d.cl.S.user, -1); d.cl.send({ t: 'club', i: a2.cl.S.user }); w2.run(300); assert.strictEqual(d.cl.S.user, -1); const fr = w2.host.S.teams.find(T => !FM.isHuman(w2.host.S, T.id)).id; d.cl.send({ t: 'club', i: fr }); w2.run(500); assert.strictEqual(d.cl.S.user, fr); same(w2, d);
   ready(w2, [a2, b2, d]); playOut(w2, [a2, b2, d]); same(w2, d);
+});
+for (const mode of ['snake', 'sets']) t('draft league (' + mode + '): order, cap, clock, full season with a second draft', () => {
+  const { w, a, b, c, all } = league({ size: 6, draft: mode }), S = w.host.S; assert.strictEqual(S.phase, 'draft'); all.forEach(x => same(w, x));
+  a.cl.send({ t: 'ready', on: true }); a.cl.send({ t: 'force' }); w.run(300); assert.strictEqual(w.host.stage, 'hub', 'no matches during a draft');
+  let mine = 0, guard = 0, late = false;
+  while (S.phase === 'draft' && guard++ < 4000) {
+    const t = FM.draftTurn(S), x = all.find(x => x.cl.S.user === t.tid);
+    if (x && x !== c) { w.run(400); if (S.phase !== 'draft' || FM.draftTurn(S).tid !== t.tid) continue; const open = FM.draftOpen(x.cl.S), other = all.find(y => y !== x), len = S.draft.picks.length; other.cl.send({ t: 'pick', id: open[0] }); x.cl.send({ t: 'pick', id: S.draft.picks.length ? S.draft.picks[0][1] : 1e8 }); w.run(300); assert.strictEqual(S.draft.picks.length, len, 'out of turn and taken players are refused'); const id = FM.draftAuto(x.cl.S, t.tid); x.cl.send({ t: 'pick', id }); w.run(200); assert.strictEqual(S.players[id].tid, t.tid); mine++; }
+    else { if (x) late = true; w.run(1000); }
+  }
+  w.run(1000); assert.strictEqual(S.phase, 'season'); assert.strictEqual(mine, 32); assert(late, 'the clock picked for a manager who did nothing');
+  for (const T of S.teams) { assert(T.squad.length >= 18 && T.squad.length <= 26, 'squad ' + T.squad.length); assert(T.squad.filter(id => S.players[id].pos === 'GK').length >= 2); assert(T.lineup.every(id => id != null)); }
+  assert.strictEqual(new Set(S.teams.flatMap(T => T.squad)).size, S.teams.reduce((s, T) => s + T.squad.length, 0), 'nobody is in two squads');
+  const str = S.teams.map(T => FM.teamStr(S, T)); assert(Math.max(...str) - Math.min(...str) < 9, 'squads are comparable: ' + str.map(x => x.toFixed(1))); all.forEach(x => same(w, x));
+  let mid = 0; while (S.phase !== 'seasonEnd') { if (S.phase === 'draft') { mid++; assert(!S.draft.first); let g = 0; while (S.phase === 'draft' && g++ < 200) w.run(5000); assert.strictEqual(S.round, 3); } ready(w, all); playOut(w, all); }
+  assert.strictEqual(mid, 1); all.forEach(x => same(w, x));
 });
 t('playing with friends leaves the career alone', () => {
   const S = FM.newGame(3, 'Solo', { seed: 1 }), j = FM.serialize(), e = FM.econShift; const { w, a, b, c } = league(); ready(w, [a, b, c]); playOut(w, [a, b, c]);

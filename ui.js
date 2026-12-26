@@ -330,9 +330,9 @@ FM.sheets.fixture = function (s) {
   return `<div class="hd"><h2>Matchday ${s.r + 1}</h2><button class="x" data-a="closeSheet" aria-label="Close">×</button></div>
    <div class="hero-score"><div class="tn">${kit(H.c1)}${esc(H.short)}</div><div class="s">${m.hg}-${m.ag}</div><div class="tn">${kit(Aw.c1)}${esc(Aw.short)}</div></div>
    <div class="scorers"><div>${m.sc.filter(x => x.side === 0).map(line).join('') || '&nbsp;'}</div><div>${m.sc.filter(x => x.side === 1).map(line).join('') || '&nbsp;'}</div></div>
-   ${rep ? `<button class="btn block" style="margin-top:14px" data-a="viewReport" data-r="${s.r}">Full match report</button>` : ''}`;
+   ${rep ? `<button class="btn block" style="margin-top:14px" data-a="viewReport" data-r="${s.r}" data-i="${s.i}">Full match report</button>` : ''}`;
 };
-A.viewReport = d => { const S = FM.S; openSheet({ type: 'report', key: S.season + ':' + d.r }); };
+A.viewReport = d => { const S = FM.S; openSheet({ type: 'report', key: FM.reportKey(S, +d.r, S.fixtures[+d.r][+d.i]) }); };
 
 // ---------- market ----------
 function marketHTML(S, T) {

@@ -7,7 +7,7 @@
 (function (G) {
 'use strict';
 const FM = G.FM;
-const PROTO = 1, MAX_HUMANS = 8, SPEEDS = [8, 16, 32, 64], HT_MS = 20000, PAUSE_MS = 60000;
+const PROTO = 2, MAX_HUMANS = 8, SPEEDS = [8, 16, 32, 64], HT_MS = 20000, PAUSE_MS = 60000, PICK_MS = 45000, AI_PICK_MS = 600;
 const { FORMATIONS } = FM;
 const int = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
 const cleanName = s => String(s == null ? '' : s).replace(/[<>"`\u0000-\u001f]/g, '').trim().slice(0, 24) || 'Manager';
@@ -85,7 +85,7 @@ function applySetup(S, T, d) {
 }
 
 // ---------- host ----------
-const DEF_OPTS = { size: 8, legs: 1, equal: true, transfers: true, timer: 0 };
+const DEF_OPTS = { size: 8, legs: 1, equal: true, transfers: true, timer: 0, draft: 'off' };
 class MpHost {
   // saved: what save() returned earlier, to carry on with a league. onSave is called when there is something new to keep.
   constructor(o) {
@@ -95,6 +95,7 @@ class MpHost {
     if (o.saved) {
       const v = o.saved; this.S = FM.migrate(v.S); this.opts = Object.assign({}, DEF_OPTS, v.opts); this.stage = 'hub';
       this.members = v.members.map(m => ({ token: m.token, name: m.name, tid: m.tid, host: !!m.host, link: null, ready: false, sent: null, ack: 0 }));
+      this.turn();
     }
   }
   save() { if (!this.S) return null; FM.commitManager(this.S); const S = Object.assign({}, this.S); delete S._names; delete S._aiMoved; return { v: 1, S, opts: this.opts, members: this.members.map(({ token, name, tid, host }) => ({ token, name, tid, host })) }; }
@@ -157,6 +158,7 @@ class MpHost {
       if (o.legs === 1 || o.legs === 2) n.legs = o.legs;
       if (typeof o.equal === 'boolean') n.equal = o.equal;
       if (typeof o.transfers === 'boolean') n.transfers = o.transfers;
+      if (['off', 'snake', 'sets'].includes(o.draft)) n.draft = o.draft;
     }
     this.room();
   }
@@ -176,9 +178,27 @@ class MpHost {
         if (!i) { S.user = m.tid; S.mgrs.push({ tid: m.tid, manager: m.name, board: 60, cashHist: [], ledger: [], inbox: [], history: [], news: [], seasonSummary: null }); S.manager = m.name; FM.addNews(S, 'Welcome to ' + S.teams[m.tid].name + '.'); }
         else FM.addManager(S, m.tid, m.name);
       });
+      if (this.opts.draft !== 'off') { S.draftMode = this.opts.draft; FM.startDraft(S, this.opts.draft, true); }
       this.S = S;
     });
+    this.turn();
     this.stage = 'hub'; this.changed(); this.room();
+  }
+
+  // ---------- draft ----------
+  // Starts the clock for the club whose turn it is. Clubs without a manager at the table are picked for after a moment.
+  turn() {
+    const t = this.S && this.S.phase === 'draft' ? FM.draftTurn(this.S) : null;
+    this.pickAt = t ? this.now() + (this.members.some(m => m.link && m.tid === t.tid) ? PICK_MS : AI_PICK_MS) : 0;
+  }
+  pick(tid, pid) {
+    const r = quiet(() => FM.draftPick(this.S, tid, pid)); if (!r.ok) return r;
+    this.turn(); this.changed(); this.room(); return r;
+  }
+  on_pick(me, d) {
+    if (this.stage !== 'hub' || !this.S || this.S.phase !== 'draft' || me.tid == null) return;
+    const r = int(d.id, 0, 1e9) ? this.pick(me.tid, d.id) : { ok: false, msg: 'Not possible.' };
+    if (!r.ok) me.link.send({ t: 'toast', msg: r.msg });
   }
 
   // ---------- between matches ----------
@@ -195,7 +215,7 @@ class MpHost {
     if (full || set.length || del.length || me.ack !== me.ackSent) { me.ackSent = me.ack; me.link.send({ t: 'patch', full, ack: me.ack, del, set: JSON.parse('{' + set.join(',') + '}') }); }
   }
   room() {
-    const left = this.deadline ? Math.max(0, this.deadline - this.now()) : 0;
+    const at = this.pickAt || this.deadline, left = at ? Math.max(0, at - this.now()) : 0;
     this.members.forEach(m => m.link && m.link.send({ t: 'room', stage: this.stage, opts: this.opts, left, you: this.members.indexOf(m),
       members: this.members.map(x => ({ name: x.name, tid: x.tid, host: x.host, online: !!x.link, ready: x.ready })) }));
   }
@@ -287,6 +307,7 @@ class MpHost {
   tick() {
     const now = this.now(), dt = Math.min(2, Math.max(0, (now - this.lastT) / 1000)); this.lastT = now;
     if (this.stage === 'hub' && this.deadline && now >= this.deadline) { if (this.S.phase === 'season') this.startRound(); return; }
+    if (this.stage === 'hub' && this.pickAt && now >= this.pickAt) { if (this.S.phase !== 'draft') { this.pickAt = 0; return; } const t = FM.draftTurn(this.S); this.pick(t.tid, FM.draftAuto(this.S, t.tid)); return; }
     const L = this.live; if (this.stage !== 'live' || !L) return;
     if (L.paused) { if (now - L.pausedAt > PAUSE_MS) { L.paused = false; this.adv(); } else if (now - this.lastAdv > 1000) this.adv(); return; }
     L.acc += dt * SPEEDS[L.speed] / FM.PITCH.DT; const n = Math.floor(L.acc); L.acc -= n;
@@ -312,7 +333,7 @@ class MpHost {
       });
       FM.finishRound(S, L.list.map(x => ({ prep: x.prep, res: x.lm.m.result() })));
     });
-    this.live = null; this.stage = 'hub';
+    this.live = null; this.stage = 'hub'; this.turn();
     this.changed(); this.all({ t: 'done', round: L.round, score: L.list.map(x => x.lm.m.teams.map(T => T.score)) }); this.room();
   }
 }

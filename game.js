@@ -459,6 +459,7 @@ FM.finishRound = function (S, played) {
   // 10. bids
   if (!S.noTransfers) eachManager(S, () => genBids(S));
   S.round++;
+  if (S.draftMode && FM.startDraft && S.round === Math.ceil(roundsOf(S) / 2) && S.round < roundsOf(S)) FM.startDraft(S, S.draftMode, false);
   if (S.round >= roundsOf(S)) eachManager(S, () => endSeasonSummary(S));
   else if (!S.mgrs && S.board <= 0 && S.round >= 6) S.phase = 'sacked';
   else eachManager(S, () => { if (S.board < 22) addNews(S, 'The board is losing patience with results.', 'bad'); });
@@ -896,6 +897,9 @@ FM.load = function (json) {
   try { const j = json || stored(); if (!j) return false; const S = FM.migrate(JSON.parse(j)); if (!S) return false; setEcon(S); try { FM.repairSave(S); } catch (e) { /* keep going with the save as it is */ } FM.S = S; return true; } catch (e) { return false; }
 };
 FM.clearSave = function () { try { localStorage.removeItem(KEY); localStorage.removeItem(KEY_V1); } catch (e) {} };
+
+// used by the other modules of the game
+FM.internal = { addToTeam, removeFromTeam, fillSquad, assignNum, ledger, refreshPlayer, shout, eachManager, makeFixtures, uniqueName, MIN_PLAN, SQUAD_PLAN, MGR };
 
 // everything that changes a career draws from the career's own random source
 for (const k of ['prepareSides', 'finishRound', 'startNextSeason', 'newJob', 'makeOffer', 'quickSell', 'answerBid', 'addManager']) {
