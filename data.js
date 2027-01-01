@@ -149,6 +149,8 @@ const valueAt = (p, shift) => {
 // Real-player careers (ratings ~17 higher): transfer prices drop by 6 points only, wages by the full 17,
 // so stars stay expensive but a squad of them is still payable.
 FM.calcValue = p => valueAt(p, FM.econShift ? 6 : 0);
+// unrounded worth on the wage scale; unlike fees, wages do not fall much with age
+FM.calcValueWage = p => 0.4 * mexp((p.ovr - (FM.econShift || 0) - 50) / 17) * (p.age <= 18 ? 0.5 : p.age <= 20 ? 0.7 : p.age <= 22 ? 0.85 : p.age >= 34 ? 0.75 : p.age >= 32 ? 0.9 : 1);
 FM.calcWage = p => Math.max(0.02, Math.round(valueAt(p, FM.econShift || 0) * 0.02 * 100) / 100);
 
 FM.fmtM = v => {

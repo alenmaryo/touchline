@@ -4,7 +4,8 @@
 const FM = G.FM, UI = FM.UI, A = FM.actions, H = FM.h, esc = FM.esc, fmtM = FM.fmtM;
 const chip = (on, a, x, l, dis) => `<button class="chip ${on ? 'on' : ''}" data-a="${a}" ${x} ${dis ? 'disabled' : ''}>${l}</button>`;
 const head = (t, sub) => `<div class="hd"><div class="sp"><h2>${t}</h2>${sub ? `<div class="mute" style="font-size:14px">${sub}</div>` : ''}</div><button class="x" data-a="closeSheet" aria-label="Close">×</button></div>`;
-const done = r => { FM.toast(r.msg); FM.render(true); };
+const done = r => { FM.toast(r.msg); FM.render(true); }, ask = FM.ask, closing = r => { if (r.ok) UI.sheet = null; done(r); };
+FM.natsIn = S => S.leagues ? [...new Set(S.leagues.map(l => l.nat))] : [];
 const stars = (n, of) => `<span class="stars" aria-label="${n} of ${of || 5}">${'★'.repeat(n)}<i>${'★'.repeat((of || 5) - n)}</i></span>`;
 const ago = (S, r) => r.season !== S.season ? 'last season' : 'MD' + (r.r + 1);
 
@@ -17,12 +18,12 @@ FM.youthHTML = function (S, T) {
    ${ps.length ? `<div class="card flush plist">${ps.map(p => `<button class="pl" data-a="player" data-id="${p.id}"><span class="n">${p.age}</span><div><div class="nm">${esc(p.name)}</div><div class="sl">${H.posChip(p.pos)}<span>${FM.persona(p)}</span></div></div><div class="rt"><span class="micro">POT ${H.potOf(p)}</span>${H.ovr(p.ovr)}</div></button>`).join('')}</div>` : '<div class="card mute">Nobody here yet.</div>'}
    <div class="mute" style="font-size:13px">${left > 0 ? `This year's intake arrives after matchday ${FM.INTAKE}.` : `The next intake arrives after matchday ${FM.INTAKE} of next season.`} A better academy brings more and better youngsters. They develop here until you move them up, and leave when they turn 20.</div>`;
 };
-A.youthUp = d => { const r = FM.promoteYouth(FM.S, +d.id); if (r.ok) UI.sheet = null; done(r); };
+A.youthUp = d => ask('promoteYouth', [+d.id], closing);
 let sure = 0;
-A.youthOut = d => { if (sure !== +d.id) { sure = +d.id; FM.toast('Tap again to release him for good.'); return; } sure = 0; const r = FM.releaseYouth(FM.S, +d.id); if (r.ok) UI.sheet = null; done(r); };
+A.youthOut = d => { if (sure !== +d.id) { sure = +d.id; FM.toast('Tap again to release him for good.'); return; } sure = 0; ask('releaseYouth', [+d.id], closing); };
 
 // ---------- leagues ----------
-FM.leaguePick = (S, lg) => `<div class="chips">${FM.NATIONS.map((n, i) => chip(S.leagues[lg].nat === i, 'lgpick', `data-v="${i * 2 + lg % 2}"`, n.name)).join('')}</div><div class="seg">${[0, 1].map(t => `<button class="${lg % 2 === t ? 'on' : ''}" data-a="lgpick" data-v="${lg - lg % 2 + t}">${S.leagues[lg - lg % 2 + t].name}</button>`).join('')}</div>`;
+FM.leaguePick = (S, lg) => `${FM.natsIn(S).length > 1 ? `<div class="chips">${FM.NATIONS.map((n, i) => chip(S.leagues[lg].nat === i, 'lgpick', `data-v="${i * 2 + lg % 2}"`, n.name)).join('')}</div>` : ''}<div class="seg">${[0, 1].map(t => `<button class="${lg % 2 === t ? 'on' : ''}" data-a="lgpick" data-v="${lg - lg % 2 + t}">${S.leagues[lg - lg % 2 + t].name}</button>`).join('')}</div>`;
 A.lgpick = d => { UI.lgId = +d.v; FM.render(true); };
 FM.titleList = won => { const c = new Map(); for (const w of won) c.set(w.name, (c.get(w.name) || []).concat(w.season)); return [...c].map(([n, s]) => `<b class="acc">${esc(n)}</b> <span class="mute">${s.length > 4 ? s.length + '×' : 'season ' + s.join(', ')}</span>`).join(' · '); };
 FM.winnersHTML = (S, sm) => `<section><div class="sec"><h2>Around the world</h2></div><div class="card flush" style="margin-top:8px">${sm.won.map(([n, id], i) => id == null ? '' : `<div class="row" style="padding:9px 14px;${i ? 'border-top:1px solid var(--line)' : ''}"><span class="sp mute" style="font-size:13.5px">${esc(n)}</span>${H.dot(S.teams[id].c1)}<b>${esc(S.teams[id].name)}</b></div>`).join('')}</div></section>`;
@@ -33,7 +34,7 @@ FM.cupsHTML = function (S) {
   const line = (m, k, i) => { const w = FM.winnerOf(m), nm = (id, r) => `<span style="${r ? 'text-align:right;' : ''}font-weight:${w === id ? 800 : 500};${m.done && w !== id ? 'color:var(--mute)' : ''}">${esc(S.teams[id].name)}</span>`;
     return `<button class="pl" style="grid-template-columns:1fr auto 1fr;${m.h === S.user || m.a === S.user ? 'background:rgba(255,194,51,.09)' : ''}" data-a="cuptie" data-c="${c.id}" data-k="${k}" data-i="${i}">${nm(m.h, 1)}<b class="num" style="font-family:var(--disp);font-size:20px;min-width:64px;text-align:center">${m.done ? `${m.hg} - ${m.ag}${m.pen ? `<small class="pen">${m.pen[0]}-${m.pen[1]} pens</small>` : ''}` : '<span class="mute">v</span>'}</b>${nm(m.a)}</button>`; };
   return `<div class="sec"><h2>League</h2><span class="micro">Season ${S.season}</span></div><div class="seg">${FM.leagueTabs(S).map(([k, l]) => `<button class="${UI.lg === k ? 'on' : ''}" data-a="lgtab" data-v="${k}">${l}</button>`).join('')}</div>
-   <div class="chips">${S.cups.map(x => chip(x === c, 'cuppick', `data-v="${x.id}"`, x.kind === 'con' ? 'Continental' : FM.NATIONS[x.nat].name)).join('')}</div>
+   ${S.cups.length < 2 ? '' : `<div class="chips">${S.cups.map(x => chip(x === c, 'cuppick', `data-v="${x.id}"`, x.kind === 'con' ? 'Continental' : FM.NATIONS[x.nat].name)).join('')}</div>`}
    ${c.w != null ? `<section class="card" style="text-align:center"><div class="micro">${esc(c.name)} winners</div><div style="display:flex;justify-content:center;margin:8px 0">${H.kit(S.teams[c.w].c1)}</div><div style="font-family:var(--disp);font-weight:900;font-size:30px;line-height:1;text-transform:uppercase">${esc(S.teams[c.w].name)}</div></section>` : `<div class="mute" style="font-size:13px">${esc(c.name)}: the ${FM.cupRound(c, c.rounds.length - 1).toLowerCase()} is played after matchday ${next}.${c.kind === 'con' ? ' The first two of every first division qualify.' : c.rounds.length === 1 ? ' The eight biggest clubs join in the round of 16.' : ''}</div>`}
    ${c.rounds.map((ms, k) => [ms, k]).reverse().map(([ms, k]) => `<section><div class="sec"><h2>${FM.cupRound(c, k)}</h2></div><div class="card flush" style="margin-top:8px">${ms.map((m, i) => line(m, k, i)).join('')}</div></section>`).join('')}`;
 };
@@ -61,12 +62,12 @@ FM.scoutsHTML = function (S) {
    <div class="card flush">${S.scoutPool.map((s, i) => `<div class="row" style="padding:10px 14px;${i ? 'border-top:1px solid var(--line)' : ''}"><div class="sp"><b>${esc(s.name)}</b><div class="mute" style="font-size:12.5px">${x(s)}<br>${fmtM(s.wage)}/match</div></div><button class="btn sm" data-a="scouthire" data-id="${s.id}" ${S.scouts.length >= FM.SCOUT_MAX ? 'disabled' : ''}>Hire · ${fmtM(s.fee)}</button></div>`).join('') || '<div class="mute" style="padding:14px">Nobody is looking for a job right now.</div>'}</div>`;
 };
 A.repmore = () => { UI.reps = 25; FM.render(true); };
-A.scouthire = d => done(FM.hireScout(FM.S, +d.id));
-A.scoutfire = d => { const r = FM.fireScout(FM.S, +d.id); if (r.ok) UI.sheet = null; done(r); };
+A.scouthire = d => ask('hireScout', [+d.id], done);
+A.scoutfire = d => ask('fireScout', [+d.id], closing);
 A.scoutjob = d => { const j = FM.S.scouts.find(s => s.id === +d.id).job || {}; UI.job = { t: j.t && j.t !== 'player' ? j.t : 'find', nat: j.nat != null ? j.nat : -1, pos: j.pos || '', age: j.age || 0 }; FM.openSheet({ type: 'scoutjob', id: +d.id }); };
 FM.sheets.scoutjob = function (s) {
   const S = FM.S, x = S.scouts.find(y => y.id === s.id), j = UI.job; if (!x) return '';
-  const set = (k, v, l) => chip(j[k] === v, 'jobset', `data-k="${k}" data-v="${v}"`, l), nats = FM.NATIONS.map((n, i) => set('nat', i, n.name + (i === x.nat ? ' ★' : ''))).join('');
+  const set = (k, v, l) => chip(j[k] === v, 'jobset', `data-k="${k}" data-v="${v}"`, l), nats = FM.natsIn(S).map(i => set('nat', i, FM.NATIONS[i].name + (i === x.nat ? ' ★' : ''))).join('');
   const note = { find: 'Three matchdays, then a list of up to five players who would come and whom you could pay for.', nat: 'He gets to know the players there week by week and tells you about the best every three matchdays, until you call him back.', opp: 'Before every match: how they play, their key men and where they are weak.' }[j.t];
   return head(esc(x.name), 'Knows ' + esc(FM.NATIONS[x.nat].name)) + `<div class="person"><div class="micro">Assignment</div><div class="chips">${set('t', 'find', 'Find a player')}${set('t', 'nat', 'Explore a country')}${set('t', 'opp', 'Watch opponents')}</div><div class="mute">${note}</div>
    ${j.t !== 'opp' ? `<div class="micro">Where</div><div class="chips">${j.t === 'find' ? set('nat', -1, 'Everywhere') : ''}${nats}</div>` : ''}
@@ -75,8 +76,8 @@ FM.sheets.scoutjob = function (s) {
    <div class="mute" style="font-size:13px;margin-top:10px">To have one player watched, open him and choose a scout there.</div>`;
 };
 A.jobset = d => { UI.job[d.k] = d.k === 'nat' || d.k === 'age' ? +d.v : d.v; FM.renderSheet(); };
-A.jobgo = d => { const j = UI.job, r = FM.setJob(FM.S, +d.id, j.t === 'opp' ? { t: 'opp' } : j.t === 'nat' ? { t: 'nat', nat: j.nat } : { t: 'find', nat: j.nat, pos: j.pos || null, age: j.age || null }); if (r.ok) UI.sheet = null; done(r); };
-A.jobstop = d => { const r = FM.setJob(FM.S, +d.id, null); UI.sheet = null; done(r); };
+A.jobgo = d => { const j = UI.job, job = j.t === 'opp' ? { t: 'opp' } : j.t === 'nat' ? { t: 'nat', nat: j.nat } : { t: 'find', nat: j.nat, pos: j.pos || null, age: j.age || null }; ask('setJob', [+d.id, job], closing); };
+A.jobstop = d => ask('setJob', [+d.id, null], closing);
 // on another club's player
 FM.scoutCard = function (S, p) {
   const on = S.scouts.find(s => s.job && s.job.t === 'player' && s.job.pid === p.id), short = S.short.includes(p.id), v = FM.view(S, p), adv = FM.advice(S, p);
@@ -85,8 +86,8 @@ FM.scoutCard = function (S, p) {
    ${v.k >= 40 && !FM.wouldJoin(S, p, S.teams[S.user]) ? '<div class="bad" style="font-size:13px">He is not interested in a club of your size.</div>' : ''}
    ${on ? `<div>${esc(on.name)} is watching him.</div>` : S.fog && v.k < 95 ? `<div class="micro">Have him watched by</div><div class="chips">${S.scouts.map(s => chip(0, 'watch', `data-id="${p.id}" data-s="${s.id}"`, esc(H.surname(s.name)) + (s.job ? ' (busy)' : ''))).join('')}</div>` : ''}</div>`;
 };
-A.watch = d => done(FM.setJob(FM.S, +d.s, { t: 'player', pid: +d.id }));
-A.shortlist = d => done(FM.toggleShort(FM.S, +d.id));
+A.watch = d => ask('setJob', [+d.s, { t: 'player', pid: +d.id }], done);
+A.shortlist = d => ask('toggleShort', [+d.id], done);
 A.fog = d => { FM.S.fog = !!d.v; FM.save(); FM.render(true); };
 FM.shortHTML = S => { const ps = S.short.map(id => S.players[id]).filter(p => p && p.tid !== S.user); return ps.length ? `<div class="card flush plist">${ps.map(p => prow(S, p)).join('')}</div><div class="mute" style="font-size:13px">You get news when one of them changes clubs.</div>` : '<div class="card mute">Empty. Open a player and add him to your shortlist to keep an eye on him.</div>'; };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

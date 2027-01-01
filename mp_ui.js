@@ -126,14 +126,14 @@ function session(code, isHost) {
     if (FM.mp !== X || UI.screen === 'match') return;
     X.route();
     const at = X.cl.room && X.cl.room.stage === 'lobby' ? 'lobby' : X.cl.S && X.cl.S.phase === 'draft' ? 'draft' : UI.screen; if (at !== X.at) { X.at = at; FM.render(); return; } // a new screen starts at the top
-    const f = D.activeElement; if (UI.sheet && UI.sheet.type === 'offer' || f && (f.id === 'mkq' || f.id === 'offamt')) return;
+    const f = D.activeElement; if (UI.sheet && ['offer', 'deal', 'terms'].includes(UI.sheet.type) || f && (f.id === 'mkq' || f.id === 'offamt')) return;
     const s = $('#sheet .pn'), y = s ? s.scrollTop : 0; FM.render(true); const s2 = $('#sheet .pn'); if (s2) s2.scrollTop = y;
   };
   X.on = (e, d) => {
     if (X.answer && (e === 'room' || e === 'reject')) { X.answer(e, d); X.answer = null; }
     if (e === 'reject') { X.refused = true; menu.err = d; if (FM.mp === X) X.leave(); return; }
     if (e === 'toast') return FM.toast(d);
-    if (e === 'state') { FM.S = X.cl.S; if (FM.S.phase === 'season' && FM.S.inbox.length > (X.bids || 0)) FM.toast('New transfer bid.'); X.bids = FM.S.inbox.length; }
+    if (e === 'state') { FM.S = X.cl.S; if (FM.S.phase === 'season' && FM.S.inbox.length > (X.bids || 0)) FM.toast('New transfer bid.'); X.bids = FM.S.inbox.length; const dl = (FM.S.deals || []).length; if (dl > (X.deals || 0) && !(UI.sheet && UI.sheet.type === 'deal')) FM.toast('A player is waiting to talk terms.'); X.deals = dl; }
     if (FM.mp !== X) return;
     if (e === 'live') return X.watch(X.mineAt(), true);
     if (e === 'adv') return X.sync();
@@ -153,26 +153,28 @@ function session(code, isHost) {
   };
   X.link = () => (location.protocol.startsWith('http') ? location.origin + location.pathname : SITE) + '?join=' + code;
   const people = R => R.members.map((m, i) => `<div class="mem"><i class="led ${m.online ? 'on' : ''}"></i><b class="sp">${esc(m.name)}${i === R.you ? ' <span class="mute">(you)</span>' : ''}</b>${m.host ? '<span class="pill acc">HOST</span>' : ''}${clubTag(R, m)}</div>`).join('');
-  const clubTag = (R, m) => { if (m.tid == null) return '<span class="mute" style="font-size:13px">choosing a club</span>'; const t = R.stage === 'lobby' ? FM.TEAMS[m.tid] : X.cl.S && X.cl.S.teams[m.tid]; return t ? `<span class="row" style="gap:6px;font-size:14px">${H.dot(t.c1)}${esc(t.name)}</span>` : ''; };
+  const clubTag = (R, m) => { if (m.tid == null) return '<span class="mute" style="font-size:13px">choosing a club</span>'; const t = R.stage === 'lobby' ? N.lobbyClubs(R.opts)[m.tid] : X.cl.S && X.cl.S.teams[m.tid]; return t ? `<span class="row" style="gap:6px;font-size:14px">${H.dot(t.c1)}${esc(t.name)}</span>` : ''; };
   const invite = () => `<div class="card" style="text-align:center"><div class="micro">Invite code</div><div class="code" style="margin:8px 0 10px">${code}</div><div class="row"><button class="btn sp" data-a="mpCopy">Copy invite link</button>${navigator.share ? '<button class="btn sp" data-a="mpShare">Share</button>' : ''}</div></div>`;
   function lobbyHTML(R) {
     const mine = R.members[R.you], o = R.opts, dis = mine.host ? '' : 'disabled';
     const seg = (k, label, opts) => `<div><div class="micro" style="margin-bottom:5px">${label}</div><div class="seg">${opts.map(([v, l]) => `<button class="${o[k] === v ? 'on' : ''}" data-a="mpOpt" data-k="${k}" data-v='${JSON.stringify(v)}' ${dis}>${l}</button>`).join('')}</div></div>`;
-    const by = i => R.members.find(m => m.tid === i), n = Math.max(o.size, R.members.length), rounds = (n + n % 2 - 1) * o.legs;
+    const by = i => R.members.find(m => m.tid === i), car = o.mode === 'career', n = car ? 12 : Math.max(o.size, R.members.length), rounds = car ? 22 : (n + n % 2 - 1) * o.legs, clubs = N.lobbyClubs(o);
     return `<div class="page" style="padding-bottom:110px"><div class="sec"><h2>League lobby</h2><button class="btn sm" data-a="mpLeave">Leave</button></div>
      ${invite()}
      <div class="card"><div class="micro">Managers · ${R.members.length}/${N.MAX_HUMANS}</div>${people(R)}</div>
      <div class="card" style="display:flex;flex-direction:column;gap:12px">
-      ${seg('size', 'Clubs in the league', [[4, '4'], [6, '6'], [8, '8'], [12, '12']])}
+      ${seg('mode', 'What to play', [['league', 'Quick league'], ['career', 'Shared career']])}
+      <div class="mute" style="font-size:13px">${o.mode === 'career' ? 'One country with two divisions and 24 clubs, over as many seasons as you like: promotion, a cup, youth teams, scouts, contracts, loans, staff. You can stop after any matchday and go on another evening.' : 'One small division for an evening or two, with the simple transfer market.'}</div>
+      ${o.mode === 'career' ? seg('fog', 'Hidden ratings', [[true, 'On'], [false, 'Off']]) : `${seg('size', 'Clubs in the league', [[4, '4'], [6, '6'], [8, '8'], [12, '12']])}
       ${seg('legs', 'Against each club', [[1, 'Once'], [2, 'Home and away']])}
       ${seg('equal', 'Squads', [[true, 'Equal strength'], [false, 'As in the career']])}
       ${seg('draft', 'Draft', [['off', 'No draft'], ['snake', 'Open pool'], ['sets', 'Sets']])}
-      <div class="mute" style="font-size:13px">${{ off: 'Every club keeps its own squad.', snake: 'Squads start empty. You pick in turns from one big pool, under a spending cap, and again for three picks at mid-season.', sets: 'Like the open pool, but small sets of players are dealt one after another. Faster, with fewer names to compare.' }[o.draft]}</div>
+      <div class="mute" style="font-size:13px">${{ off: 'Every club keeps its own squad.', snake: 'Squads start empty. You pick in turns from one big pool, under a spending cap, and again for three picks at mid-season.', sets: 'Like the open pool, but small sets of players are dealt one after another. Faster, with fewer names to compare.' }[o.draft]}</div>`}
       ${seg('transfers', 'Transfers', [[true, 'On'], [false, 'Off']])}
       ${seg('timer', 'Time to get ready, once somebody is', [[0, 'No limit'], [60, '1 min'], [120, '2 min'], [300, '5 min']])}
-      <div class="mute" style="font-size:13px">${rounds} matchdays, about ${rounds * 5} minutes at normal match speed${o.draft === 'off' ? '' : ', plus about ' + Math.max(5, Math.round(16 * R.members.length * 15 / 60)) + ' for the draft'}. Computer managers run the other clubs.${mine.host ? '' : ' Only the host can change these.'}</div></div>
-     <div class="sec"><h2>Choose your club</h2></div><div class="club-pick">${FM.TEAMS.map((t, i) => { const w = by(i); return `<button class="club-opt ${w && w === mine ? 'on' : ''}" data-a="mpClub" data-i="${i}" ${w && w !== mine ? 'disabled' : ''}>${H.kit(t.c1)}<div class="sp"><div class="nm">${esc(t.name)}</div><div class="sub">${w ? esc(w.name) : o.equal || o.draft !== 'off' ? 'Free' : 'Free · squad ' + t.q}</div></div></button>`; }).join('')}</div>
-     <div class="sticky-cta">${mine.host ? `<button class="btn pri block" data-a="mpBegin" style="min-height:54px;font-size:18px">${R.members.length < 2 ? 'Start alone against computers' : 'Start the league'}</button>` : '<div class="card mute" style="text-align:center">Waiting for the host to start.</div>'}</div></div>`;
+      <div class="mute" style="font-size:13px">${rounds} matchdays${car ? ' a season, plus the cup' : ''}, about ${rounds * 5} minutes at normal match speed${car || o.draft === 'off' ? '' : ', plus about ' + Math.max(5, Math.round(16 * R.members.length * 15 / 60)) + ' for the draft'}. Computer managers run the other clubs.${mine.host ? '' : ' Only the host can change these.'}</div></div>
+     <div class="sec"><h2>Choose your club</h2></div><div class="club-pick">${clubs.map((t, i) => { const w = by(i); return `${car && i % 12 === 0 ? `<div class="micro" style="grid-column:1/-1;margin-top:8px">${FM.LEAGUES[t.lg].name}</div>` : ''}<button class="club-opt ${w && w === mine ? 'on' : ''}" data-a="mpClub" data-i="${i}" ${w && w !== mine ? 'disabled' : ''}>${H.kit(t.c1)}<div class="sp"><div class="nm">${esc(t.name)}</div><div class="sub">${w ? esc(w.name) : !car && (o.equal || o.draft !== 'off') ? 'Free' : 'Free · squad ' + t.q}</div></div></button>`; }).join('')}</div>
+     <div class="sticky-cta">${mine.host ? `<button class="btn pri block" data-a="mpBegin" style="min-height:54px;font-size:18px">${R.members.length < 2 ? 'Start alone against computers' : car ? 'Start the career' : 'Start the league'}</button>` : '<div class="card mute" style="text-align:center">Waiting for the host to start.</div>'}</div></div>`;
   }
   // ---------- draft room ----------
   const DF = { grp: '', arm: 0 };
@@ -196,7 +198,7 @@ function session(code, isHost) {
      <div class="card flush plist">${open.slice(0, 60).map(p => { const no = mine && FM.draftCan(S, S.user, p.id), arm = DF.arm === p.id; return `<button class="pl ${no ? 'dim' : ''} ${arm ? 'sel' : ''}" data-a="draftTap" data-id="${p.id}" ${mine && !no ? '' : 'disabled'}><span class="n">${H.ovr(p.ovr)}</span><div><div class="nm">${esc(p.name)}</div><div class="sl">${H.posChip(p.pos)}<span>${p.age}y</span><span>POT ${p.pot}</span><span>${key(p)}</span></div></div><div class="rt">${arm && mine ? '<span class="btn pri sm">Pick him</span>' : `<b class="num">${FM.fmtM(FM.draftCost(p))}</b>`}</div></button>`; }).join('') || '<div class="mute" style="padding:14px">Nobody left here.</div>'}</div></div>`;
   }
   const lateHTML = (R, S) => `<div class="page"><div class="sec"><h2>Take over a club</h2><button class="btn sm" data-a="mpLeave">Leave</button></div><div class="card mute">The league is on matchday ${S.round + 1}. Pick a club that has no human manager yet.</div>
-     <div class="club-pick">${FM.table(S).map(r => { const t = S.teams[r.id], h = FM.isHuman(S, t.id); return `<button class="club-opt" data-a="mpClub" data-i="${t.id}" ${h ? 'disabled' : ''}>${H.kit(t.c1)}<div class="sp"><div class="nm">${esc(t.name)}</div><div class="sub">${h ? 'Taken' : 'Place ' + r.pos + ' · ' + r.pts + ' pts'}</div></div></button>`; }).join('')}</div></div>`;
+     <div class="club-pick">${(S.leagues ? S.leagues.flatMap(l => FM.table(S, l.id)) : FM.table(S)).map(r => { const t = S.teams[r.id], h = FM.isHuman(S, t.id); return `<button class="club-opt" data-a="mpClub" data-i="${t.id}" ${h ? 'disabled' : ''}>${H.kit(t.c1)}<div class="sp"><div class="nm">${esc(t.name)}</div><div class="sub">${h ? 'Taken' : (S.leagues ? esc(S.leagues[t.lg].name) + ' · ' : '') + 'Place ' + r.pos + ' · ' + r.pts + ' pts'}</div></div></button>`; }).join('')}</div></div>`;
   X.readyButton = cls => {
     const R = X.cl.room, m = R.members[R.you], big = cls === 'sp';
     if (R.stage === 'live') return `<button class="btn pri ${big ? 'block' : 'sm'}" data-a="mpWatch" ${big ? 'style="min-height:52px;font-size:17px"' : ''}>Back to the match</button>`;
@@ -252,7 +254,7 @@ function session(code, isHost) {
   X.overlay = force => {
     const L = X.cl.live, M = UI.m; if (!L || !M || !M.mp || !$('#boxes')) return;
     const m = M.match, st = m.state, sc = `${esc(m.teams[0].short)} ${m.teams[0].score} - ${m.teams[1].score} ${esc(m.teams[1].short)}`; let h = '';
-    if (st === 'ended') h = `<div class="micro">Full-time</div><h2>${sc}</h2>` + (L.done && L.list.every(l => l.m.state === 'ended') ? '<button class="btn pri" data-a="mpReport" style="min-height:52px;padding:0 28px;font-size:18px">Match report</button>' : '<div class="mute" style="font-size:14px">The other matches are still going. Watch them from the bar at the top.</div>');
+    if (st === 'ended') h = `<div class="micro">Full-time</div><h2>${sc}</h2>${m.pens ? `<div class="acc" style="font-weight:800">${esc(m.teams[m.pens[0] > m.pens[1] ? 0 : 1].name)} win ${Math.max(...m.pens)}-${Math.min(...m.pens)} on penalties</div>` : ''}` + (L.done && L.list.every(l => l.m.state === 'ended') ? '<button class="btn pri" data-a="mpReport" style="min-height:52px;padding:0 28px;font-size:18px">Match report</button>' : '<div class="mute" style="font-size:14px">The other matches are still going. Watch them from the bar at the top.</div>');
     else if (L.paused) h = '<div class="micro">Paused</div><div class="mute" style="font-size:14px">Any manager can resume. It goes on by itself after a minute.</div>' + (M.mine ? '<div class="row" style="justify-content:center"><button class="btn" data-a="manage">Manage team</button><button class="btn pri" data-a="mpause">Resume</button></div>' : '');
     else if (st === 'halftime') { const s = L.ht && L.ht[X.view] ? Math.max(0, Math.ceil((L.ht[X.view] - (Date.now() - L.htAt)) / 1000)) : 0;
       h = `<div class="micro">Half-time${s ? ' · ' + s + ' s' : ''}</div><h2>${sc}</h2>` + (M.mine ? `<div class="row" style="flex-wrap:wrap;justify-content:center"><button class="btn" data-a="manage">Manage team</button><button class="btn pri" data-a="mpGo" ${M.went ? 'disabled' : ''}>${M.went ? 'Waiting for the other bench' : 'Ready for the second half'}</button></div>` : ''); }
@@ -261,8 +263,8 @@ function session(code, isHost) {
     X.boxHTML = h; X.boxKey = key; T.box(h);
   };
   X.report = body => {
-    const L = X.cl.live, l = L.list[X.view], S = X.cl.S, i = S.fixtures[L.round].findIndex(m => m.h === l.h && m.a === l.a), data = i >= 0 && S.reports[FM.reportKey(S, L.round, S.fixtures[L.round][i])];
-    return `<div class="page" style="padding-bottom:110px"><div class="sec"><h2>Full-time</h2><span class="micro">Matchday ${L.round + 1}</span></div>${L.desync ? '<div class="alert">Your view of a match drifted from the host. The host\'s results count.</div>' : ''}${data ? body(data) : '<div class="card mute">Report not available.</div>'}<div class="sticky-cta"><button class="btn pri block" data-a="reportContinue" style="min-height:54px;font-size:18px">Continue</button></div></div>`;
+    const L = X.cl.live, l = L.list[X.view], S = X.cl.S, data = S.reports[l.key];
+    return `<div class="page" style="padding-bottom:110px"><div class="sec"><h2>Full-time</h2><span class="micro">${esc(l.day || '')}</span></div>${L.desync ? '<div class="alert">Your view of a match drifted from the host. The host\'s results count.</div>' : ''}${data ? body(data) : '<div class="card mute">Report not available.</div>'}<div class="sticky-cta"><button class="btn pri block" data-a="reportContinue" style="min-height:54px;font-size:18px">Continue</button></div></div>`;
   };
   X.toHub = () => { UI.m = null; UI.sheet = null; UI.tab = 'home'; UI.lgRound = null; UI.screen = 'hub'; X.route(); FM.render(); };
   return X;

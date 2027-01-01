@@ -1,6 +1,6 @@
 // Countries, promotion, cups, youth, scouting: node tests/t_world.js
 const assert = require('assert'), fs = require('fs'), zlib = require('zlib');
-for (const f of ['data', 'pool', 'people', 'world', 'scout', 'engine', 'game']) require('../' + f + '.js');
+for (const f of ['data', 'pool', 'people', 'world', 'scout', 'deals', 'club', 'engine', 'game']) require('../' + f + '.js');
 const FM = globalThis.FM, store = {};
 globalThis.localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } };
 let n = 0; const t = (name, f) => { f(); n++; console.log('ok  ' + name); };
@@ -29,7 +29,7 @@ t('cup ties: right number of clubs, a winner every time, penalties only after a 
 });
 t('your cup matches run in the engine, with a shoot-out when level, and replay the same', () => {
   let cups = 0, pens = 0; for (let s = 0; s < 14 && pens < 2; s++) { const S = W(20, 50 + s); for (let i = 0; i < 6; i++) { const nf = FM.nextFixture(S); if (!nf.cup) { skip(S); continue; }
-    cups++; const a = run(FM.prepareUserMatch(S).match).result(), prep = FM.prepareUserMatch(S), b = run(prep.match).result(); assert.deepStrictEqual(a.score, b.score); assert.deepStrictEqual(a.pens, b.pens); assert.strictEqual(!!b.pens, b.score[0] === b.score[1]);
+    cups++; const at = JSON.stringify(S), a = run(FM.prepareUserMatch(S).match).result(), rng = JSON.parse(at); S.rng = rng.rng; S.teams.forEach((T, j) => { for (const k of ['formation', 'lineup', 'tactics']) T[k] = rng.teams[j][k]; }); const prep = FM.prepareUserMatch(S), b = run(prep.match).result(); assert.deepStrictEqual(a.score, b.score); assert.deepStrictEqual(a.pens, b.pens); assert.strictEqual(!!b.pens, b.score[0] === b.score[1]);
     if (b.pens) { pens++; assert(Math.abs(b.pens[0] - b.pens[1]) >= 1); assert(b.events.some(e => e.type === 'pens')); }
     const r = S.round, key = FM.reportKey(S, nf.round, nf.m); FM.finishMatchday(S, prep, b); assert.strictEqual(S.round, r, 'the league waits'); assert(nf.m.done && S.reports[key]); assert(S.lastRound[0].cup); break; } }
   assert(cups >= 5 && pens >= 1, cups + ' ' + pens);

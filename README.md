@@ -41,6 +41,7 @@ To move a career to another browser or computer, use **Club > Save file > Downlo
 - The host picks the league size (4, 6, 8 or 12 clubs), one or two rounds, equal or normal squads, transfers and an optional ready timer. Computer managers run the remaining clubs.
 - **Draft** (optional): squads start empty and managers pick 16 players each in snake order, under a spending cap, with 45 seconds per pick. The pool is either fully open or dealt in small sets. Three more picks follow at mid-season, with the last club picking first.
 - A matchday starts when everyone is ready. All matches with a human manager run at the same time; you can watch any of them, change tactics and make substitutions while they run. Each manager has 3 pauses per matchday.
+- The host chooses between a **quick league** (one small division, optionally with a draft) and a **shared career** (one country, two divisions with 24 clubs, cup, youth, scouts, contracts, loans and staff, season after season).
 - Offers for a friend's player go to that friend, who accepts or rejects them.
 - If you lose the connection, the assistant takes over your team until you are back. The host's browser saves the league, so it can be reopened later with the same code.
 
@@ -57,7 +58,9 @@ There is no game server: browsers connect to each other with WebRTC. The free pu
 - A youth intake every season and a youth team of your own
 - Other clubs' players are only as clear as you know them: send scouts to explore a country, find a type of player, watch one man or your next opponent (can be switched off)
 - Weather that changes how a match plays, with a forecast before you pick the team
-- Transfer market, finances, retirements and regens
+- Contracts, and transfers in two steps: first a fee with the club (sell-on share, a player in exchange), then wage, length, role and release clause with the player. Free transfers, summer and winter windows, loans both ways
+- A wage budget, staff you hire, a training ground, youth centre and stadium you build, a three-year plan from the board, job offers, club records and legends
+- Retirements and regens
 - Multi-season career with autosave
 
 ## Files
@@ -70,12 +73,14 @@ There is no game server: browsers connect to each other with WebRTC. The free pu
 - `people.js` – personality, specialities, morale, development, mentoring, weather
 - `world.js` – countries, leagues, promotion, cups, penalty shoot-outs, youth teams
 - `scout.js` – what you know about players, scouts and their reports
+- `deals.js` – contracts, transfer windows, negotiations, loans
+- `club.js` – staff, facilities, board plan, reputation, records
 - `draft.js` – the draft: pool, order, spending cap and computer picks
 - `net.js` – leagues with friends: host, client and protocol, without any network or screen code
 - `mp_ui.js` – connections (PeerJS) and screens for leagues with friends; `peerjs.min.js` is PeerJS 1.5.5 (MIT)
-- `ui.js`, `world_ui.js`, `match_ui.js` – screens and canvas match renderer
+- `ui.js`, `world_ui.js`, `club_ui.js`, `match_ui.js` – screens and canvas match renderer
 - `boot.js` – startup
-- `tests/run.js` – assertion tests with a seeded RNG (`node tests/run.js`); `t_seed.js` covers replays and save files, `t_people.js` players and their development, `t_world.js` leagues, cups, youth and scouting, `t_net.js` leagues with friends over a simulated network; the other `t_*.js` are stat-printing calibration scripts
+- `tests/run.js` – assertion tests with a seeded RNG (`node tests/run.js`); `t_seed.js` covers replays and save files, `t_people.js` players and their development, `t_world.js` leagues, cups, youth and scouting, `t_deals.js` contracts, loans, staff and the board, `t_net.js` leagues with friends over a simulated network; the other `t_*.js` are stat-printing calibration scripts
 
 ## License
 

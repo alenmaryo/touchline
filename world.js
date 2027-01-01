@@ -104,10 +104,12 @@ function draw(S, ids, cup) {
   return out;
 }
 FM.makeCups = function (S) {
-  S.cups = FM.NATIONS.map((n, i) => {
+  const nats = [...new Set(S.leagues.map(l => l.nat))];
+  S.cups = nats.map(i => { const n = FM.NATIONS[i];
     const byRep = S.teams.filter(T => natOf(S, T.id) === i).sort((a, b) => S.leagues[a.lg].tier - S.leagues[b.lg].tier || b.rep - a.rep).map(T => T.id);
     return { id: 'n' + i, kind: 'nat', nat: i, name: n.cup, at: NAT_AT, bye: byRep.slice(0, 8), rounds: [draw(S, byRep.slice(8), 'n' + i)], w: null };
   });
+  if (nats.length < FM.NATIONS.length) return; // no Continental Cup inside one country
   const e = (S.euro || FM.NATIONS.flatMap((n, i) => S.teams.filter(T => T.lg === i * 2).sort((a, b) => b.rep - a.rep).slice(0, 2).map(T => T.id))).filter(id => S.teams[id]);
   S.cups.push({ id: 'c', kind: 'con', name: 'Continental Cup', at: CON_AT, rounds: [draw(S, e, 'c')], w: null });
 };
@@ -156,27 +158,28 @@ FM.finishCupDay = function (S, played) {
         FM.addNews(S, won ? last ? `You have won the ${c.name}! ${how} against ${opp.name}.` : `You beat ${opp.name} ${how} and reach the ${FM.cupRound(c, k + 1).toLowerCase()} of the ${c.name}.` : `You are out of the ${c.name}: ${how} against ${opp.name}.`, won ? 'good' : 'bad');
       });
     }
-    for (const m of now) if (!live.has(m) && !(m.h === S.user || m.a === S.user)) m.sc = [];
-    if (last) { c.w = win[0]; (S.honours = S.honours || []).push([S.season, c.id, win[0]]); if (!FM.isHuman(S, win[0])) FM.addNews(S, `${S.teams[win[0]].name} win the ${c.name}.`, 'info'); }
+    if (!S.mgrs) for (const m of now) if (!live.has(m) && !(m.h === S.user || m.a === S.user)) m.sc = [];
+    if (last) { c.w = win[0]; (S.honours = S.honours || []).push([S.season, c.id, win[0]]); if (!FM.isHuman(S, win[0])) I.shout(S, `${S.teams[win[0]].name} win the ${c.name}.`, 'info'); }
     else c.rounds.push(draw(S, k === 0 && c.bye ? win.concat(c.bye) : win, c.id));
   }
+  if (S.mgrs) { S.lastRound = ms.map(m => ({ h: m.h, a: m.a, hg: m.hg, ag: m.ag, pen: m.pen, cup: FM.dayName(S, m) })); return; }
   const mine = ms.filter(m => m.h === S.user || m.a === S.user); if (mine.length) S.lastRound = due.find(c => c.id === mine[0].cup).rounds.find(r => r.includes(mine[0])).map(m => ({ h: m.h, a: m.a, hg: m.hg, ag: m.ag, pen: m.pen, cup: FM.dayName(S, m) }));
 };
 // Cup rounds without you are played in the background.
-FM.runCups = function (S) { let n = 0; while (n++ < 9 && FM.cupsDue(S).length && !FM.cupTie(S, S.user)) FM.finishCupDay(S, []); };
+FM.runCups = function (S) { let n = 0; while (n++ < 9 && FM.cupsDue(S).length && !FM.humansOf(S).some(t => FM.cupTie(S, t))) FM.finishCupDay(S, []); };
 FM.titles = (S, tid) => (S.honours || []).filter(h => h[2] === tid).map(h => ({ season: h[0], name: typeof h[1] === 'number' ? S.leagues[h[1]].name : h[1] === 'c' ? 'Continental Cup' : FM.NATIONS[+h[1][1]].cup, big: h[1] === 'c' || typeof h[1] === 'number' && S.leagues[h[1]].tier === 1 }));
 
 // ---------- youth ----------
 const INTAKE = 14; FM.INTAKE = INTAKE; FM.YOUTH_MAX = 12;
 function talent(S, T, golden) {
   const n = FM.NATIONS[natOf(S, T.id)], ac = T.academy || 0, pos = pick(['GK', 'CB', 'CB', 'LB', 'RB', 'DM', 'CM', 'CM', 'AM', 'LW', 'RW', 'ST', 'ST']), sh = S.realPlayers ? 10 : 0;
-  const ceil = 55 + T.rep * 0.9 + ac * 2.5 + n.youth + (golden ? 5 : 0) + randn() * 6.5 + (FM.random() < 0.03 ? rint(8, 14) : 0) + sh;
+  const ceil = 55 + T.rep * 0.9 + FM.staffSkill(T, 'youth') * 0.7 + ac * 2.5 + n.youth + (golden ? 5 : 0) + randn() * 6.5 + (FM.random() < 0.03 ? rint(8, 14) : 0) + sh;
   const pot = Math.round(clamp(ceil, 46, 94)), q = Math.round(clamp(pot - rnd(12, 24), 32, 72));
   const p = FM.makePlayer(S, pos, q, rint(16, 17), 0, null, natOf(S, T.id)); p.pot = Math.max(pot, p.ovr); p.value = FM.calcValue(p); p.mw = 0.5; S.players[p.id] = p; return p;
 }
 // Once a season every club takes in its new youngsters. Yours join the youth team; computer clubs keep the best for the squad.
 FM.youthDay = function (S) {
-  const golden = new Set(); FM.NATIONS.forEach((n, i) => { if (FM.random() < 0.07) { golden.add(i); FM.addNews(S, `Scouts speak of a golden generation in ${n.name} this year.`, 'info'); } });
+  const golden = new Set(); FM.NATIONS.forEach((n, i) => { if (FM.random() < 0.07) { golden.add(i); FM.internal.shout(S, `Scouts speak of a golden generation in ${n.name} this year.`, 'info'); } });
   for (const T of S.teams) {
     const human = FM.isHuman(S, T.id), g = golden.has(natOf(S, T.id));
     if (human) {
@@ -198,14 +201,14 @@ FM.promoteYouth = function (S, pid) {
 };
 FM.releaseYouth = function (S, pid) {
   const p = mine(S, pid), T = S.teams[S.user]; if (!p) return { ok: false, msg: 'Not in your youth team.' };
-  T.youth = T.youth.filter(id => id !== p.id); delete p.yt; p.tid = -1; p.releasedBy = T.id; p.releasedSeason = S.season; FM.save(); return { ok: true, msg: p.name + ' has been released.' };
+  T.youth = T.youth.filter(id => id !== p.id); delete p.yt; p.tid = -1; if (S.deep) FM.toFree(S, p); p.releasedBy = T.id; p.releasedSeason = S.season; FM.save(); return { ok: true, msg: p.name + ' has been released.' };
 };
 // Before a new season: nobody stays in the youth team past 19, and there is room for twelve.
 FM.youthSummer = function (S) {
   for (const T of S.teams) if (T.youth) {
     const ps = T.youth.map(id => S.players[id]).filter(Boolean).sort((a, b) => b.pot - a.pot), out = ps.filter((p, i) => p.age >= 20 || i >= FM.YOUTH_MAX);
-    if (!FM.isHuman(S, T.id)) { for (const p of ps) { delete p.yt; p.tid = -1; } delete T.youth; continue; }
-    for (const p of out) { delete p.yt; p.tid = -1; } T.youth = ps.filter(p => !out.includes(p)).map(p => p.id);
+    if (!FM.isHuman(S, T.id)) { for (const p of ps) { delete p.yt; p.tid = -1; if (S.deep) FM.toFree(S, p); } delete T.youth; continue; }
+    for (const p of out) { delete p.yt; p.tid = -1; if (S.deep) FM.toFree(S, p); } T.youth = ps.filter(p => !out.includes(p)).map(p => p.id);
     if (out.length) FM.asManager(S, T.id, () => FM.addNews(S, `Left the youth team: ${out.map(p => p.name).join(', ')}.`, 'warn'));
   }
 };

@@ -1,6 +1,6 @@
 // Leagues with friends over a simulated network with delay: node tests/t_net.js
 const assert = require('assert');
-for (const f of ['data', 'pool', 'people', 'world', 'scout', 'engine', 'game', 'draft', 'net']) require('../' + f + '.js');
+for (const f of ['data', 'pool', 'people', 'world', 'scout', 'deals', 'club', 'engine', 'game', 'draft', 'net']) require('../' + f + '.js');
 const FM = globalThis.FM, { MpHost, MpClient, frames, joiner } = FM.net;
 let n = 0; const t = (name, f) => { f(); n++; console.log('ok  ' + name); };
 
@@ -140,5 +140,25 @@ for (const mode of ['snake', 'sets']) t('draft league (' + mode + '): order, cap
 t('playing with friends leaves the career alone', () => {
   const S = FM.newGame(3, 'Solo', { seed: 1 }), j = FM.serialize(), e = FM.econShift; const { w, a, b, c } = league(); ready(w, [a, b, c]); playOut(w, [a, b, c]);
   assert.strictEqual(FM.S, S); assert.strictEqual(FM.serialize(), j); assert.strictEqual(FM.econShift, e); assert.strictEqual(FM.saveHook, undefined);
+});
+const x0 = S => S.teams.some(T => T.squad.length < 16);
+t('shared career: two divisions, cup nights, scouts, contracts, loans and staff for everyone, over two seasons', () => {
+  const w = world(), a = w.join('Ana', 0, true), b = w.join('Bob', 60), c = w.join('Cem', 120), all = [a, b, c]; w.run(600); b.cl.send({ t: 'club', i: 20 }); w.run(300); assert.strictEqual(w.host.members[1].tid, null, 'not in a quick league'); a.cl.send({ t: 'opts', o: { mode: 'career' } }); w.run(300);
+  a.cl.send({ t: 'club', i: 3 }); b.cl.send({ t: 'club', i: 20 }); c.cl.send({ t: 'club', i: 5 }); w.run(600); a.cl.send({ t: 'begin' }); w.run(2000); const S = w.host.S; assert.strictEqual(S.teams.length, 24); assert.strictEqual(S.leagues.length, 2); assert.strictEqual(S.cups.length, 1); all.forEach(x => same(w, x));
+  for (const x of all) { const V = x.cl.S; assert(V.plan && V.scouts.length === 1 && V.staffPool.length === 8 && V.teams[V.user].staff && V.know && V.seed === undefined); assert(Object.values(V.players).some(p => !FM.view(V, p).exact)); } assert(!S.teams[0].staff, 'computer clubs have no staff list'); assert.notStrictEqual(b.cl.S.scouts[0].id, c.cl.S.scouts[0].id);
+  const call = (x, op, ...args) => { let r; x.cl.call(op, args, v => { r = v; }); w.run(600); assert(r, op + ': no answer'); return r; };
+  // scouting and staff belong to one manager
+  assert(call(b, 'setJob', b.cl.S.scouts[0].id, { t: 'find', nat: 0, pos: 'ST', age: 23 }).ok); assert(b.cl.S.scouts[0].job && !c.cl.S.scouts[0].job); S.teams[20].cash = S.teams[3].cash = S.teams[5].cash = 150; w.host.changed(); w.run(500); assert(call(b, 'hireStaff', b.cl.S.staffPool[0].id).ok); assert(call(b, 'buildFac', 'youth').ok && S.teams[20].build);
+  // one friend buys from another: offer, yes, terms
+  const p = FM.squadOf(S, S.teams[5]).find(p => p.pos !== 'GK' && FM.wouldJoin(S, p, S.teams[3]) && !p.pre); let r = call(a, 'bid', p.id, { fee: 20, sell: 10 }); assert(r.ok && r.sent, r.msg); assert.strictEqual(c.cl.S.inbox[0].off.sell, 10); assert(call(c, 'answerBid', c.cl.S.inbox[0].id, true).ok); assert.strictEqual(p.tid, 5); const d = a.cl.S.deals[0]; assert(d && d.pid === p.id && !c.cl.S.deals.length); const t0 = Object.assign({}, d.ask, { wage: d.ask.wage * 1.02 }); r = call(a, 'offerTerms', d.id, t0); assert(r.ok, r.msg); assert(p.tid === 3 && S.teams[5].cash === 170 && S.teams[3].cash < 131); all.forEach(x => same(w, x));
+  // and borrows from one
+  const l = FM.squadOf(S, S.teams[5]).filter(p => p.pos !== 'GK').pop(); assert(call(b, 'bid', l.id, { loan: { share: 60, opt: 0 } }).ok); assert(call(c, 'answerBid', c.cl.S.inbox[0].id, true).ok); assert(l.tid === 20 && l.loan.from === 5 && c.cl.S.teams[5].out.length === 1);
+  // nonsense changes nothing
+  const before = JSON.stringify(S.teams); for (const [op, ...x] of [['bid', '__proto__', {}], ['bid', p.id, { fee: 'x' }], ['offerTerms', 1, null], ['setJob', 1, { t: 'player', pid: '__proto__' }], ['buildFac', 'constructor'], ['toggleShort', 'x'], ['hireStaff', -4], ['recall', l.id], ['newJob', 1], ['deepen'], ['promoteYouth', p.id], ['terminate', S.teams[0].squad[0]]]) assert(!call(a, op, ...x).ok, op); assert.strictEqual(JSON.stringify(S.teams), before);
+  let cups = 0, nights = 0, days = 0; const cs = all; while (S.season < 3 && days++ < 70) {
+    if (S.phase === 'seasonEnd') { assert(S.cups[0].w != null && cs.every(x => Array.isArray(x.cl.S.seasonSummary.plan))); assert(!x0(S)); a.cl.send({ t: 'season' }); w.run(1500); cs.forEach(x => same(w, x)); continue; }
+    const cup = FM.cupsDue(S).length, round = S.round; ready(w, cs); assert.strictEqual(w.host.stage, 'live'); if (cup) { cups++; nights += w.host.live.list.length; assert(/Cup/.test(a.cl.live.list[0].day)); } a.cl.send({ t: 'speed', s: 3 }); playOut(w, cs); assert.strictEqual(S.round, cup ? round : round + 1); for (const l of b.cl.live.list) assert(S.reports[l.key], l.key); assert(cs.every(x => !x.cl.live.desync)); if (days % 9 === 0) cs.forEach(x => same(w, x)); }
+  assert(cups >= 3 && S.season === 3, cups + ' cup nights'); assert(S.mgrs.every(m => m.history.length === 2)); cs.forEach(x => same(w, x));
+  const copy = JSON.parse(JSON.stringify(w.host.save())); const h2 = new MpHost({ saved: copy }); assert(h2.S.deep && h2.S.mgrs.length === 3);
 });
 console.log(n + ' tests passed');

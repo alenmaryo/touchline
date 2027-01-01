@@ -24,7 +24,8 @@ const fitCls = f => f >= 80 ? '' : f >= 60 ? 'warn' : 'low';
 const bar = (v, cls) => `<span class="bar ${cls || ''}"><i style="width:${Math.max(2, Math.min(100, v))}%"></i></span>`;
 const surname = n => { const p = n.split(' '); return p.length > 1 ? p.slice(1).join(' ') : n; };
 const formChips = f => f.length ? `<span class="fm">${f.map(x => `<i class="${x}">${x}</i>`).join('')}</span>` : '<span class="mute">-</span>';
-FM.h = { rate, span, potOf, valOf, fitCls, statusPills: (p, T) => statusPills(p, T), ovr, posChip, kit, dot, bar, fitCls, surname, formChips, ovrCls };
+FM.ask = (...a) => ask(...a);
+FM.h = { ord: n => ord(n), rate, span, potOf, valOf, fitCls, statusPills: (p, T) => statusPills(p, T), ovr, posChip, kit, dot, bar, fitCls, surname, formChips, ovrCls };
 
 function toast(msg) {
   D.querySelectorAll('.toast').forEach(t => t.remove());
@@ -193,12 +194,15 @@ function homeHTML(S, T) {
       ${FM.mp ? FM.mp.readyButton('sp') : `<div class="row"><button class="btn pri sp" data-a="play" style="min-height:52px;font-size:17px">Play match</button><button class="btn" data-a="simInstant" style="min-height:52px">Sim</button></div>`}
     </section>`;
   }
+  if (!nf && FM.mp) h += `<section class="card next"><div class="micro acc">Cup night</div><div style="margin:8px 0 12px">You have no match in this cup round. Say you are ready and watch the others, or use the time for your club.</div>${FM.mp.readyButton('sp')}</section>`;
+  if (S.deep) h += `<div class="stack">${FM.deskHTML(S, T)}</div>`;
   if (FM.mp) h = FM.mp.friendsCard() + h;
   h += `<section><div class="sec"><h2>${S.leagues ? esc(FM.leagueOf(S, S.user).name) : 'Standing'}</h2><span class="micro">Board confidence ${Math.round(S.board)}%</span></div>
     <div class="card flush" style="margin-top:8px">${miniTable(S, tab)}</div>
-    <div class="card" style="margin-top:10px"><div class="row"><span class="micro">Board</span>${bar(S.board, S.board < 25 ? 'low' : S.board < 45 ? 'warn' : '')}<span class="num mute" style="font-size:13px">${Math.round(S.board)}%</span></div><div class="mute" style="font-size:13px;margin-top:6px">Expectation: ${FM.expectation(S, S.user)}</div></div></section>`;
-  if (S.lastRound.length) {
-    h += `<section><div class="sec"><h2>${S.lastRound[0].cup ? 'Last cup round' : 'Last matchday'}</h2>${S.lastRound[0].cup ? `<span class="micro">${esc(S.lastRound[0].cup)}</span>` : ''}</div><div class="card flush" style="margin-top:8px">${S.lastRound.map(r => {
+    <div class="card" style="margin-top:10px"><div class="row"><span class="micro">Board</span>${bar(S.board, S.board < 25 ? 'low' : S.board < 45 ? 'warn' : '')}<span class="num mute" style="font-size:13px">${Math.round(S.board)}%</span></div><div class="mute" style="font-size:13px;margin-top:6px">Expectation: ${FM.expectation(S, S.user)}</div></div>${S.deep ? `<div style="margin-top:10px">${FM.planCard(S)}</div>` : ''}</section>`;
+  const last = S.mgrs && S.leagues ? S.lastRound.filter(r => r.cup || S.teams[r.h].lg === T.lg) : S.lastRound;
+  if (last.length) {
+    h += `<section><div class="sec"><h2>${last[0].cup ? 'Last cup round' : 'Last matchday'}</h2>${last[0].cup ? `<span class="micro">${esc(last[0].cup)}</span>` : ''}</div><div class="card flush" style="margin-top:8px">${last.map(r => {
       const H = S.teams[r.h], Aw = S.teams[r.a];
       return `<div class="row" style="padding:10px 14px;border-top:1px solid var(--line);${r.h === S.user || r.a === S.user ? 'background:rgba(255,194,51,.09)' : ''}"><span class="sp" style="text-align:right;font-weight:${r.h === S.user ? 800 : 500}">${esc(H.name)}</span><b class="num" style="font-family:var(--disp);font-size:22px;min-width:56px;text-align:center">${r.hg} - ${r.ag}${r.pen ? `<small class="pen">${r.pen[0]}-${r.pen[1]} pens</small>` : ''}</b><span class="sp" style="font-weight:${r.a === S.user ? 800 : 500}">${esc(Aw.name)}</span></div>`;
     }).join('').replace('border-top:1px solid var(--line);', '')}</div></section>`;
@@ -224,6 +228,7 @@ function statusPills(p, T) {
   if (p.susp > 0) s += `<span class="pill bad">BAN ${p.susp}</span>`;
   if (p.wants) s += `<span class="pill bad">WANTS OUT</span>`; else if (T && p.mor < 38) s += `<span class="pill bad">UNHAPPY</span>`;
   if (p.listed) s += `<span class="pill acc">FOR SALE</span>`;
+  if (T) s += FM.dealPills(FM.S, p);
   if (T && T.lineup.includes(p.id)) s += `<span class="pill good">XI</span>`;
   return s;
 }
@@ -231,14 +236,14 @@ function squadHTML(S, T) {
   let pl = FM.squadOf(S, T);
   if (UI.sq.grp) pl = pl.filter(p => FM.GROUP[p.pos] === UI.sq.grp);
   const key = UI.sq.sort;
-  pl.sort((a, b) => key === 'pos' ? FM.POS_ORDER.indexOf(a.pos) - FM.POS_ORDER.indexOf(b.pos) || b.ovr - a.ovr : key === 'age' ? a.age - b.age : key === 'fit' ? b.fit - a.fit : key === 'form' ? b.form - a.form : key === 'mood' ? a.mor - b.mor : b.ovr - a.ovr);
+  pl.sort((a, b) => key === 'pos' ? FM.POS_ORDER.indexOf(a.pos) - FM.POS_ORDER.indexOf(b.pos) || b.ovr - a.ovr : key === 'age' ? a.age - b.age : key === 'fit' ? b.fit - a.fit : key === 'form' ? b.form - a.form : key === 'mood' ? a.mor - b.mor : key === 'ce' ? (a.ce || 99) - (b.ce || 99) || b.ovr - a.ovr : b.ovr - a.ovr);
   const grp = (v, l) => `<button class="chip ${UI.sq.grp === v ? 'on' : ''}" data-a="sqgrp" data-v="${v}">${l}</button>`;
   const srt = (v, l) => `<button class="${UI.sq.sort === v ? 'on' : ''}" data-a="sqsort" data-v="${v}">${l}</button>`;
   return `<div class="sec"><h2>Squad</h2><span class="micro">${pl.length} players · Wages ${fmtM(FM.wageBill(S, T))}/match</span></div>
    ${S.leagues ? FM.squadTabs(S, T) : ''}
    <div class="chips">${grp('', 'All')}${grp('GK', 'GK')}${grp('DEF', 'DEF')}${grp('MID', 'MID')}${grp('FWD', 'FWD')}</div>
-   <div class="seg">${srt('ovr', 'OVR')}${srt('pos', 'Pos')}${srt('age', 'Age')}${srt('fit', 'Fit')}${srt('form', 'Form')}${srt('mood', 'Mood')}</div>
-   <div class="card flush plist">${pl.map(p => `<button class="pl ${!FM.avail(p) ? 'dim' : ''}" data-a="player" data-id="${p.id}"><span class="n">${p.num}</span><div><div class="nm">${esc(p.name)} ${statusPills(p, T)}</div><div class="sl">${posChip(p.pos)}${altPos(p)}<span>${p.age}y</span><span class="row" style="gap:4px">Fit ${bar(p.fit, fitCls(p.fit))}</span>${key === 'mood' ? `<span>${FM.moodOf(p)}</span>` : `<span>Form ${p.form.toFixed(1)}</span>`}</div></div><div class="rt">${ovr(p.ovr)}</div></button>`).join('')}</div>`;
+   <div class="seg">${srt('ovr', 'OVR')}${srt('pos', 'Pos')}${srt('age', 'Age')}${srt('fit', 'Fit')}${srt('form', 'Form')}${srt('mood', 'Mood')}${S.deep ? srt('ce', 'Deal') : ''}</div>
+   <div class="card flush plist">${pl.map(p => `<button class="pl ${!FM.avail(p) ? 'dim' : ''}" data-a="player" data-id="${p.id}"><span class="n">${p.num}</span><div><div class="nm">${esc(p.name)} ${statusPills(p, T)}</div><div class="sl">${posChip(p.pos)}${altPos(p)}<span>${p.age}y</span><span class="row" style="gap:4px">Fit ${bar(p.fit, fitCls(p.fit))}</span>${key === 'mood' ? `<span>${FM.moodOf(p)}</span>` : key === 'ce' ? `<span class="${p.ce <= S.season ? 'bad' : ''}">${p.loan ? 'on loan' : FM.contractText(S, p)} · ${fmtM(p.wage)}</span>` : `<span>Form ${p.form.toFixed(1)}</span>`}</div></div><div class="rt">${ovr(p.ovr)}</div></button>`).join('')}</div>${S.deep ? FM.loanedHTML(S, T) : ''}`;
 }
 A.sqgrp = d => { UI.sq.grp = d.v; render(true); };
 A.sqsort = d => { UI.sq.sort = d.v; render(true); };
@@ -274,18 +279,19 @@ FM.sheets.player = function (s) {
   const S = FM.S, p = S.players[s.id]; if (!p) return '';
   const T = S.teams[S.user], mine = p.tid === S.user, v = FM.view(S, p), boy = p.tid === -2;
   const keys = p.pos === 'GK' ? [['gk', 'GK'], ['phy', 'PHY'], ['pas', 'PAS'], ['pac', 'PAC']] : [['pac', 'PAC'], ['sho', 'SHO'], ['pas', 'PAS'], ['dri', 'DRI'], ['def', 'DEF'], ['phy', 'PHY']];
-  const st = p.stats, club = p.tid >= 0 ? S.teams[p.tid].name : boy ? 'Youth team' : 'Free agent';
+  const st = p.stats, club = p.tid >= 0 ? S.teams[p.tid].name : boy ? 'Youth team' : 'Free agent', deep = S.deep && !boy;
   return `<div class="hd">${s.from != null ? `<button class="x" data-a="clubback" data-t="${s.from}" aria-label="Back to squad">‹</button>` : ''}<div class="sp"><h2>${esc(p.name)}</h2><div class="mute" style="font-size:14px">${posChip(p.pos)}${altPos(p)} &nbsp;${p.age} years · ${esc(club)}${p.nat != null ? ' · ' + FM.NATIONS[p.nat].name : ''}</div></div><button class="x" data-a="closeSheet" aria-label="Close">×</button></div>
    <div class="row" style="align-items:flex-end;gap:18px;margin:6px 0 10px"><div><div class="micro">Overall</div><div class="big-ovr acc ${v.exact ? '' : 'rng'}">${span(v.ovr)}</div></div><div><div class="micro">Potential</div><div class="big-ovr ${v.pot && v.pot[0] === v.pot[1] ? '' : 'rng'}" style="color:var(--mute)">${span(v.pot)}</div></div><div class="sp"></div><div style="text-align:right"><div class="micro">Value</div><b class="num" style="font-size:20px">${valOf(p)}</b><div class="mute" style="font-size:12px">Wage ${v.ovr ? fmtM(p.wage) : '?'}/match</div></div></div>
    ${v.exact ? '' : `<div class="row" style="margin-bottom:8px"><span class="micro">Known</span>${bar(v.k, 'blue')}<b class="num">${Math.round(v.k)}%</b></div>`}
    ${keys.map(([k, l]) => { const a = FM.viewAttr(S, p, k), m = a ? (a[0] + a[1]) / 2 : 0; return `<div class="att"><span class="micro">${l}</span>${bar(m, m >= 75 ? '' : m >= 55 ? 'blue' : 'warn')}<b class="num" ${a && a[0] !== a[1] ? 'style="font-size:13px"' : ''}>${span(a)}</b></div>`; }).join('')}
    <div class="grid2" style="margin:12px 0"><div class="card"><div class="micro">Condition</div><div class="row" style="margin-top:6px">${bar(p.fit, fitCls(p.fit))}<b class="num">${p.fit}%</b></div><div class="mute" style="font-size:12px;margin-top:6px">Form ${p.form.toFixed(1)} ${p.inj > 0 ? '· Injured ' + p.inj : ''}${p.susp > 0 ? '· Banned ' + p.susp : ''}</div></div>
    <div class="card"><div class="micro">This season</div><div class="num" style="font-size:15px;margin-top:6px"><b>${st.apps}</b> apps · <b>${st.goals}</b> goals · <b>${st.assists}</b> ast</div><div class="mute" style="font-size:12px;margin-top:6px">Avg rating ${st.apps ? (st.rsum / st.apps).toFixed(2) : '-'}</div></div></div>
-   ${S.scouts && !mine && !boy ? FM.scoutCard(S, p) : ''}
+   ${deep ? FM.contractCard(S, p) : ''}
+   ${S.scouts && !mine && !boy && !(p.loan && p.loan.from === S.user) ? FM.scoutCard(S, p) : ''}
    ${personHTML(S, p, mine)}
    ${mine ? `<div class="card" style="margin-bottom:10px"><div class="micro">Individual training${p.focus ? ' · ' + p.focus.toUpperCase() : ''}</div><div class="chips" style="margin-top:6px">${(p.pos === 'GK' ? [['gk', 'GK'], ['phy', 'PHY']] : [['pac', 'PAC'], ['sho', 'SHO'], ['pas', 'PAS'], ['dri', 'DRI'], ['def', 'DEF'], ['phy', 'PHY']]).map(([k, l]) => `<button class="chip ${p.focus === k ? 'on' : ''}" data-a="focus" data-id="${p.id}" data-k="${k}">${l}</button>`).join('')}${p.focus ? `<button class="chip" data-a="focus" data-id="${p.id}" data-k="">None</button>` : ''}</div></div>` : ''}
    ${mine ? careHTML(S, p) : ''}
-   ${mine ? `<div class="row"><button class="btn sp" data-a="listp" data-id="${p.id}">${p.listed ? 'Remove from sale list' : 'List for sale'}</button><button class="btn bad" data-a="quicksell" data-id="${p.id}">Sell now ${fmtM(Math.round(Math.min(p.value * FM.formMul(p) * 0.8, p.paid != null ? p.paid : Infinity) * 20) / 20)}</button></div>`
+   ${deep ? FM.playerButtons(S, p) : mine ? `<div class="row"><button class="btn sp" data-a="listp" data-id="${p.id}">${p.listed ? 'Remove from sale list' : 'List for sale'}</button><button class="btn bad" data-a="quicksell" data-id="${p.id}">Sell now ${fmtM(Math.round(Math.min(p.value * FM.formMul(p) * 0.8, p.paid != null ? p.paid : Infinity) * 20) / 20)}</button></div>`
      : boy ? `<div class="row"><button class="btn pri sp" data-a="youthUp" data-id="${p.id}">Move to the first team</button><button class="btn bad" data-a="youthOut" data-id="${p.id}">Release</button></div>`
      : `<button class="btn pri block" data-a="offer" data-id="${p.id}">Make an offer · asking ${fmtM(FM.askPrice(S, p))}</button>`}`;
 };
@@ -393,7 +399,7 @@ A.viewReport = d => { const S = FM.S; openSheet({ type: 'report', key: FM.report
 
 // ---------- market ----------
 function marketHTML(S, T) {
-  const tabs = [['search', 'Search'], ...(S.scouts ? [['scouts', 'Scouts'], ['short', 'Shortlist']] : []), ['bids', 'Bids' + (S.inbox.length ? ' (' + S.inbox.length + ')' : '')], ['sale', S.scouts ? 'Selling' : 'For sale']];
+  const tabs = [['search', 'Search'], ...(S.scouts ? [['scouts', 'Scouts'], ['short', 'Shortlist']] : []), ['bids', (S.deep ? 'Talks' : 'Bids') + (S.inbox.length + (S.deals || []).length ? ' (' + (S.inbox.length + (S.deals || []).length) + ')' : '')], ['sale', S.scouts ? 'Selling' : 'For sale']];
   let body = '';
   if (UI.mk.tab === 'search') {
     const k = UI.mk, chip = (on, a, v, l) => `<button class="chip ${on ? 'on' : ''}" data-a="${a}" data-v="${v}">${l}</button>`;
@@ -402,7 +408,7 @@ function marketHTML(S, T) {
     body = `<input id="mkq" class="input" type="search" placeholder="Search by name" value="${esc(k.q)}" autocomplete="off">
      <div class="chips">${chip(!k.grp, 'mkgrp', '', 'All')}${['GK', 'DEF', 'MID', 'FWD'].map(v => chip(k.grp === v, 'mkgrp', v, v)).join('')}</div>
      ${POS.length ? `<div class="chips">${chip(!k.pos, 'mkpos', '', 'Any ' + k.grp)}${POS.map(v => chip(k.pos === v, 'mkpos', v, v)).join('')}</div>` : ''}
-     ${S.leagues ? `<div class="chips">${chip(k.nat < 0, 'mknat', -1, 'Everywhere')}${FM.NATIONS.map((n, i) => chip(k.nat === i, 'mknat', i, n.name)).join('')}</div>` : ''}
+     ${S.leagues && S.leagues.length > 2 ? `<div class="chips">${chip(k.nat < 0, 'mknat', -1, 'Everywhere')}${FM.natsIn(S).map(i => chip(k.nat === i, 'mknat', i, FM.NATIONS[i].name)).join('')}</div>` : ''}
      <div class="row"><span class="micro">Sort</span><div class="seg sp">${[['ovr', 'OVR'], ['pot', 'POT'], ['price', 'Price'], ['age', 'Age']].map(([v, l]) => `<button class="${k.sort === v ? 'on' : ''}" data-a="mksort" data-v="${v}">${l}${k.sort === v ? (dir === 'asc' ? ' ↑' : ' ↓') : ''}</button>`).join('')}</div></div>
      <div class="mute" style="font-size:12px;margin-top:-4px">Tap the active sort again to reverse it.</div>
      <button class="btn sm block" data-a="mkopen" style="margin-top:6px">${k.open ? 'Hide filters' : 'More filters'}${active ? ' · ' + active + ' on' : ''}</button>
@@ -417,27 +423,29 @@ function marketHTML(S, T) {
   else if (UI.mk.tab === 'bids') {
     const tbl = FM.table(S);
     const inbox = S.inbox.filter(b => S.players[b.pid] && S.teams[b.from]);
-    body = inbox.length ? `<div class="stack">${inbox.map(b => {
+    body = (S.deep ? FM.talksHTML(S) : '') + (inbox.length ? `<div class="stack">${inbox.map(b => {
       const p = S.players[b.pid], F = S.teams[b.from], st = p.stats;
       const keys = (p.pos === 'GK' ? [['gk', 'GK'], ['phy', 'PHY']] : [['pac', 'PAC'], ['sho', 'SHO'], ['pas', 'PAS'], ['dri', 'DRI'], ['def', 'DEF'], ['phy', 'PHY']]).sort((x, y) => p[y[0]] - p[x[0]]).slice(0, 3);
-      const diff = Math.round((b.amount / p.value - 1) * 100), fm = FM.formMul(p);
+      const diff = b.off && b.off.loan ? null : Math.round((b.amount / p.value - 1) * 100), fm = FM.formMul(p);
       const inXI = T.lineup.includes(p.id), row = tbl.find(r => r.id === F.id), fl = FM.leagueOf(S, F.id);
       const err = FM.canSell(S, p);
       return `<div class="card" style="margin-top:8px">
-       <div class="row"><span>${dot(F.c1)}</span><b class="sp">${esc(F.name)}</b><b class="num acc" style="font-size:20px">${fmtM(b.amount)}</b></div>
+       <div class="row"><span>${dot(F.c1)}</span><b class="sp">${esc(F.name)}</b><b class="num acc" style="font-size:20px">${b.off && b.off.loan ? 'Loan' : fmtM(b.amount)}</b></div>
        <div class="mute" style="font-size:12.5px;margin:2px 0 10px">${row ? '#' + row.pos + ' in the league · ' : fl ? esc(fl.name) + ' · ' : ''}expires in ${b.exp - S.round} matchday${b.exp - S.round > 1 ? 's' : ''}</div>
        <button class="pl" style="padding:8px 0;border:0;background:none" data-a="player" data-id="${p.id}"><span class="n">${p.num}</span><div><div class="nm">${esc(p.name)} ${inXI ? '<span class="mute" style="font-size:12px">· in your XI</span>' : ''}${p.inj > 0 ? '<span class="bad" style="font-size:12px"> · injured ' + p.inj + '</span>' : ''}</div><div class="sl">${posChip(p.pos)}<span>${p.age}y</span><span>Form ${p.form.toFixed(1)}</span><span class="row" style="gap:4px">Fit ${bar(p.fit, fitCls(p.fit))}</span></div></div><div class="rt">${ovr(p.ovr)}</div></button>
-       <div class="grid2" style="margin:6px 0 10px;font-size:13px"><div><span class="micro">Potential</span> <b class="num">${potOf(p)}</b></div><div><span class="micro">Value</span> <b class="num">${fmtM(p.value)}</b> <span class="${diff >= 0 ? 'good' : 'bad'}">${diff >= 0 ? '+' : ''}${diff}%</span></div>
+       <div class="grid2" style="margin:6px 0 10px;font-size:13px"><div><span class="micro">Potential</span> <b class="num">${potOf(p)}</b></div><div><span class="micro">Value</span> <b class="num">${fmtM(p.value)}</b> ${diff == null ? '' : `<span class="${diff >= 0 ? 'good' : 'bad'}">${diff >= 0 ? '+' : ''}${diff}%</span>`}</div>
         <div><span class="micro">This season</span> <b class="num">${st.apps}</b> apps · <b class="num">${st.goals}</b>G <b class="num">${st.assists}</b>A</div><div><span class="micro">Avg rating</span> <b class="num">${st.apps ? (st.rsum / st.apps).toFixed(1) : '-'}</b></div>
         <div><span class="micro">Best</span> ${keys.map(([k, l]) => l + ' <b class="num">' + p[k] + '</b>').join(' · ')}</div><div><span class="micro">Wage</span> <b class="num">${fmtM(p.wage)}</b>/match</div></div>
+       ${FM.bidTerms(S, b)}
        <div class="mute" style="font-size:12.5px;margin-bottom:8px">${fm >= 1.04 ? 'Good form is pushing the price up (+' + Math.round((fm - 1) * 100) + '%). ' : fm <= 0.96 ? 'Poor form is pulling the price down (' + Math.round((fm - 1) * 100) + '%). ' : ''}${err ? '<span class="bad">' + esc(err) + '</span>' : ''}</div>
-       <div class="row"><button class="btn pri sp" data-a="bid" data-id="${b.id}" data-v="1" ${err ? 'disabled' : ''}>Accept</button><button class="btn sp" data-a="bid" data-id="${b.id}" data-v="0">Reject</button></div></div>`;
-    }).join('')}</div>` : `<div class="card mute">No bids right now. List players for sale from the squad screen to attract offers.</div>`;
+       <div class="row"><button class="btn pri sp" data-a="bid" data-id="${b.id}" data-v="1" ${err ? 'disabled' : ''}>Accept</button><button class="btn sp" data-a="bid" data-id="${b.id}" data-v="0">Reject</button></div>${FM.bidMore(S, b)}</div>`;
+    }).join('')}</div>` : `<div class="card mute">No bids right now. List players for sale from the squad screen to attract offers.</div>`);
   } else {
-    const L = FM.squadOf(S, T).filter(p => p.listed);
+    const L = FM.squadOf(S, T).filter(p => p.listed || p.ll);
     body = L.length ? `<div class="card flush plist">${L.map(p => `<button class="pl" data-a="player" data-id="${p.id}"><span class="n">${p.num}</span><div><div class="nm">${esc(p.name)}</div><div class="sl">${posChip(p.pos)}<span>${p.age}y</span><span>Value ${fmtM(p.value)}</span></div></div><div class="rt">${ovr(p.ovr)}</div></button>`).join('')}</div>` : `<div class="card mute">You have nobody listed. Open a player in your squad and choose "List for sale".</div>`;
   }
   return `<div class="sec"><h2>Transfers</h2><span class="micro">Budget <b class="acc num">${fmtM(T.cash)}</b> · Squad ${T.squad.length}/28</span></div>
+   ${FM.windowLine(S)}
    <div class="seg">${tabs.map(([k, l]) => `<button class="${UI.mk.tab === k ? 'on' : ''}" data-a="mktab" data-v="${k}">${l}</button>`).join('')}</div>${body}`;
 }
 function mkFilter() {
@@ -468,6 +476,7 @@ A.mkmore = () => { UI.mk.n += 40; const el = $('#mklist'); if (el) el.innerHTML 
 A.bid = d => ask('answerBid', [+d.id, d.v === '1'], r => { toast(r.msg); render(true); });
 A.offer = d => openSheet({ type: 'offer', id: +d.id, msg: '' });
 FM.sheets.offer = function (s) {
+  if (FM.S.deep) return FM.S.players[s.id].tid >= 0 ? FM.offerSheet(FM.S, FM.S.players[s.id]) : '';
   const S = FM.S, p = S.players[s.id], ask = FM.askPrice(S, p), T = S.teams[S.user];
   return `<div class="hd"><h2>Make an offer</h2><button class="x" data-a="closeSheet" aria-label="Close">×</button></div>
    <div class="row" style="margin-bottom:10px">${posChip(p.pos)}<b class="sp">${esc(p.name)}</b>${rate(p)}</div>
@@ -501,23 +510,26 @@ function spark(arr) {
 function clubHTML(S, T) {
   const inc = FM.income(S, T), wages = FM.wageBill(S, T);
   const ti = FM.trainInfo(T), planned = FM.squadOf(S, T).filter(p => p.focus);
+  const tab = S.deep ? UI.club || 'main' : '', on = k => !S.deep || tab === k;
+  if (tab === 'board') return `<div class="sec"><h2>Club</h2><span class="micro">${esc(T.name)}</span></div>${FM.clubTabs()}${FM.boardHTML(S, T)}`;
+  if (tab === 'past') return `<div class="sec"><h2>Club</h2><span class="micro">${esc(T.name)}</span></div>${FM.clubTabs()}${FM.pastHTML(S, T)}`;
   const train = [['balanced', 'Balanced'], ['attacking', 'Attack'], ['defending', 'Defence'], ['passing', 'Passing'], ['fitness', 'Fitness']];
-  return `<div class="sec"><h2>Club</h2><span class="micro">${esc(T.name)}</span></div>
-   <section class="card"><div class="grid2"><div><div class="micro">Cash</div><div class="num" style="font-family:var(--disp);font-weight:800;font-size:36px;line-height:1">${fmtM(T.cash)}</div></div><div><div class="micro">Per matchday</div><div class="num" style="font-size:15px;line-height:1.7"><span class="good">+${fmtM(inc.sponsor)}</span> sponsors<br><span class="good">+${fmtM(inc.gate)}</span> gate (home)<br><span class="bad">-${fmtM(wages)}</span> wages</div></div></div><div style="margin-top:12px">${spark(S.cashHist.slice(-22))}</div></section>
-   <section><div class="sec"><h2>Training</h2></div><div class="card" style="margin-top:8px"><div class="micro" style="margin-bottom:6px">Team focus</div><div class="chips">${train.map(([v, l]) => `<button class="chip ${T.training === v ? 'on' : ''}" data-a="training" data-v="${v}">${l}</button>`).join('')}</div>
+  return `<div class="sec"><h2>Club</h2><span class="micro">${esc(T.name)}</span></div>${S.deep ? FM.clubTabs() : ''}
+   ${on('main') ? `<section class="card"><div class="grid2"><div><div class="micro">Cash</div><div class="num" style="font-family:var(--disp);font-weight:800;font-size:36px;line-height:1">${fmtM(T.cash)}</div></div><div><div class="micro">Per matchday</div><div class="num" style="font-size:15px;line-height:1.7"><span class="good">+${fmtM(inc.sponsor)}</span> sponsors<br><span class="good">+${fmtM(inc.gate)}</span> gate (home)<br><span class="bad">-${fmtM(wages)}</span> wages</div></div></div><div style="margin-top:12px">${spark(S.cashHist.slice(-22))}</div></section>${S.deep ? FM.moneyHTML(S, T) : ''}` : ''}
+   ${on('staff') ? `<section><div class="sec"><h2>Training</h2></div><div class="card" style="margin-top:8px"><div class="micro" style="margin-bottom:6px">Team focus</div><div class="chips">${train.map(([v, l]) => `<button class="chip ${T.training === v ? 'on' : ''}" data-a="training" data-v="${v}">${l}</button>`).join('')}</div>
      <div class="micro" style="margin:14px 0 6px">Intensity</div><div class="chips">${Object.entries(FM.INTENSITY).map(([v, o]) => `<button class="chip ${ti.intensity === v ? 'on' : ''}" data-a="intensity" data-v="${v}">${o.label}</button>`).join('')}</div>
      <div class="mute" style="font-size:13px;margin-top:8px">${esc(FM.INTENSITY[ti.intensity].note)}.</div>
      <div class="mute" style="font-size:13px;margin-top:8px">Players develop every week: young ones fastest, and most of all when they play. Fitness focus speeds up recovery between matches.</div></div>
-     <div class="grid2" style="margin-top:8px">
+     ${S.deep ? '' : `<div class="grid2" style="margin-top:8px">
       <div class="card"><div class="micro">Coaching staff</div><div class="num" style="font-size:20px;font-weight:800;margin:4px 0">Level ${ti.coach}/${FM.COACH_MAX}</div><div class="mute" style="font-size:12.5px">+${Math.round((ti.coachMul - 1) * 100)}% progress · ${ti.slots} individual plans</div>${ti.coachCost != null ? `<button class="btn sm block" style="margin-top:8px" data-a="upCoach">Upgrade · ${fmtM(ti.coachCost)}</button>` : '<div class="mute" style="margin-top:8px;font-size:12.5px">Best staff</div>'}</div>
-      <div class="card"><div class="micro">Academy</div><div class="num" style="font-size:20px;font-weight:800;margin:4px 0">Level ${ti.academy}/${FM.ACADEMY_MAX}</div><div class="mute" style="font-size:12.5px">${ti.academy ? S.leagues ? 'More and better youngsters each year, faster youth development' : 'Raises potential of players 21 and under each summer' : 'Not built yet'}</div>${ti.academyCost != null ? `<button class="btn sm block" style="margin-top:8px" data-a="upAcademy">${ti.academy ? 'Upgrade' : 'Build'} · ${fmtM(ti.academyCost)}</button>` : '<div class="mute" style="margin-top:8px;font-size:12.5px">Best academy</div>'}</div></div>
-     <div class="mute" style="font-size:12.5px;margin-top:8px">Staff running cost ${fmtM(ti.staff)} per match. ${planned.length}/${ti.slots} individual plans used${planned.length ? ': ' + planned.map(p => esc(FM.h.surname(p.name)) + ' (' + p.focus.toUpperCase() + ')').join(', ') : '. Open a player in your squad to set one'}.</div></section>
-   ${FM.mp ? '' : `<section><div class="sec"><h2>Match options</h2></div><div class="card" style="margin-top:8px"><div class="row"><div class="sp"><b>Key moments</b><div class="mute" style="font-size:13px;margin-top:2px">When your player has a big chance in open play, the match stops and you take the shot: press where to aim, hold for power, release.</div></div><div class="chips" style="flex-wrap:nowrap"><button class="chip ${FM.opts.moments ? 'on' : ''}" data-a="optMoments" data-v="1">On</button><button class="chip ${FM.opts.moments ? '' : 'on'}" data-a="optMoments" data-v="0">Off</button></div></div></div></section>`}
-   ${S.scouts ? `<section><div class="sec"><h2>Hidden ratings</h2></div><div class="card" style="margin-top:8px"><div class="row"><div class="sp mute" style="font-size:13px">On: other clubs' players are only as clear as your scouts know them.</div><div class="chips" style="flex-wrap:nowrap"><button class="chip ${S.fog ? 'on' : ''}" data-a="fog" data-v="1">On</button><button class="chip ${S.fog ? '' : 'on'}" data-a="fog" data-v="">Off</button></div></div></div></section>` : ''}
+      <div class="card"><div class="micro">Academy</div><div class="num" style="font-size:20px;font-weight:800;margin:4px 0">Level ${ti.academy}/${FM.ACADEMY_MAX}</div><div class="mute" style="font-size:12.5px">${ti.academy ? S.leagues ? 'More and better youngsters each year, faster youth development' : 'Raises potential of players 21 and under each summer' : 'Not built yet'}</div>${ti.academyCost != null ? `<button class="btn sm block" style="margin-top:8px" data-a="upAcademy">${ti.academy ? 'Upgrade' : 'Build'} · ${fmtM(ti.academyCost)}</button>` : '<div class="mute" style="margin-top:8px;font-size:12.5px">Best academy</div>'}</div></div>`}
+     <div class="mute" style="font-size:12.5px;margin-top:8px">${S.deep ? `Progress ${ti.coachMul >= 1 ? '+' : ''}${Math.round((ti.coachMul - 1) * 100)}% from staff and training ground. ` : `Staff running cost ${fmtM(ti.staff)} per match. `}${planned.length}/${ti.slots} individual plans used${planned.length ? ': ' + planned.map(p => esc(FM.h.surname(p.name)) + ' (' + p.focus.toUpperCase() + ')').join(', ') : '. Open a player in your squad to set one'}.</div></section>${S.deep ? FM.staffHTML(S, T) : ''}` : ''}
+   ${!on('main') ? '' : `${FM.mp ? '' : `<section><div class="sec"><h2>Match options</h2></div><div class="card" style="margin-top:8px"><div class="row"><div class="sp"><b>Key moments</b><div class="mute" style="font-size:13px;margin-top:2px">When your player has a big chance in open play, the match stops and you take the shot: press where to aim, hold for power, release.</div></div><div class="chips" style="flex-wrap:nowrap"><button class="chip ${FM.opts.moments ? 'on' : ''}" data-a="optMoments" data-v="1">On</button><button class="chip ${FM.opts.moments ? '' : 'on'}" data-a="optMoments" data-v="0">Off</button></div></div></div></section>`}
+   ${S.scouts && !FM.mp ? `<section><div class="sec"><h2>Hidden ratings</h2></div><div class="card" style="margin-top:8px"><div class="row"><div class="sp mute" style="font-size:13px">On: other clubs' players are only as clear as your scouts know them.</div><div class="chips" style="flex-wrap:nowrap"><button class="chip ${S.fog ? 'on' : ''}" data-a="fog" data-v="1">On</button><button class="chip ${S.fog ? '' : 'on'}" data-a="fog" data-v="">Off</button></div></div></div></section>` : ''}
    <section><div class="sec"><h2>Recent money</h2></div><div class="card flush" style="margin-top:8px">${S.ledger.slice(0, 10).map((l, i) => `<div class="row" style="padding:9px 14px;${i ? 'border-top:1px solid var(--line)' : ''}"><span class="micro" style="width:44px">MD${l.r + 1}</span><span class="sp" style="font-size:14px">${esc(l.label)}</span><b class="num ${l.amt >= 0 ? 'good' : 'bad'}">${l.amt >= 0 ? '+' : ''}${fmtM(l.amt)}</b></div>`).join('') || '<div class="mute" style="padding:14px">No transactions yet.</div>'}</div></section>
-   ${S.history.length ? `<section><div class="sec"><h2>History</h2></div><div class="card flush" style="margin-top:8px">${S.history.map(h => `<div class="row" style="padding:9px 14px;border-top:1px solid var(--line)"><b>Season ${h.season}</b><span class="sp mute">${h.league ? esc(h.club + ', ' + h.league) + (h.went ? h.went > 0 ? ' ↑' : ' ↓' : '') + (h.cups.length ? ` <b class="acc">${esc(h.cups.join(', '))}</b>` : '') : 'Champions ' + esc(h.champion)}</span><b>${h.pos}${['th', 'st', 'nd', 'rd'][(h.pos % 10 < 4 && (h.pos < 11 || h.pos > 13)) ? h.pos % 10 : 0]} · ${h.pts} pts</b></div>`).join('')}</div></section>` : ''}
+   ${S.history.length && !S.deep ? `<section><div class="sec"><h2>History</h2></div><div class="card flush" style="margin-top:8px">${S.history.map(h => `<div class="row" style="padding:9px 14px;border-top:1px solid var(--line)"><b>Season ${h.season}</b><span class="sp mute">${h.league ? esc(h.club + ', ' + h.league) + (h.went ? h.went > 0 ? ' ↑' : ' ↓' : '') + (h.cups.length ? ` <b class="acc">${esc(h.cups.join(', '))}</b>` : '') : 'Champions ' + esc(h.champion)}</span><b>${h.pos}${['th', 'st', 'nd', 'rd'][(h.pos % 10 < 4 && (h.pos < 11 || h.pos > 13)) ? h.pos % 10 : 0]} · ${h.pts} pts</b></div>`).join('')}</div></section>` : ''}
    ${FM.mp ? '<div class="row"><button class="btn sp" data-a="mpLeave">Leave the league</button></div>' : `<section><div class="sec"><h2>Save file</h2></div><div class="card" style="margin-top:8px"><div class="mute" style="font-size:13px;margin-bottom:10px">Your career is saved in this browser. Download a copy as a backup, or to carry on in another browser or on another computer.</div><div class="row"><button class="btn sp" data-a="exportSave">Download save</button><button class="btn sp" data-a="importPick">Load a save file</button></div>${importInput}</div></section>
-   <div class="row"><button class="btn sp" data-a="quit">Save and quit to title</button></div>`}`;
+   <div class="row"><button class="btn sp" data-a="quit">Save and quit to title</button></div>`}`}`;
 }
 A.intensity = d => { FM.setIntensity(FM.S, d.v); render(true); };
 A.upCoach = () => ask('upgradeCoach', [], r => { toast(r.msg); render(true); });
@@ -544,6 +556,7 @@ function seasonEndHTML(S) {
   const sm = S.seasonSummary, champ = S.teams[sm.champion];
   return `<div class="page"><div class="sec"><h2>Season ${sm.season} complete</h2></div>
    <section class="card" style="text-align:center"><div class="micro">Champions</div><div style="display:flex;justify-content:center;margin:10px 0">${kit(champ.c1)}</div><div style="font-family:var(--disp);font-weight:900;font-size:38px;line-height:1;text-transform:uppercase">${esc(champ.name)}</div><div class="mute" style="margin-top:10px">You finished <b class="acc">${ord(sm.pos)}</b> · expected ${ord(sm.exp)}</div><div class="mute" style="margin-top:4px">Prize money <b class="good">+${fmtM(sm.prize)}</b> · Board confidence ${sm.delta >= 0 ? '+' : ''}${Math.round(sm.delta)} (now ${Math.round(S.board)}%)</div>${sm.league ? `<div style="margin-top:10px"><span class="micro">${esc(sm.league)}</span>${sm.went ? `<div class="${sm.went > 0 ? 'good' : 'bad'}" style="font-weight:800;font-size:20px">${sm.went > 0 ? 'Promoted!' : 'Relegated'}</div>` : ''}${sm.euro ? '<div class="good">You play in the Continental Cup next season.</div>' : ''}</div>` : ''}</section>
+   ${S.deep ? FM.planResult(S, sm) + FM.jobsHTML(S) : ''}
    ${sm.won ? FM.winnersHTML(S, sm) : ''}
    <div class="grid2 stack">${sm.topScorer ? `<div class="card"><div class="micro">Golden boot</div><b style="font-size:18px">${esc(sm.topScorer.name)}</b><div class="mute">${sm.topScorer.goals} goals · ${esc(S.teams[sm.topScorer.tid] ? S.teams[sm.topScorer.tid].name : '')}</div></div>` : ''}${sm.best ? `<div class="card"><div class="micro">Player of the season</div><b style="font-size:18px">${esc(sm.best.name)}</b><div class="mute">avg rating ${sm.best.avg}</div></div>` : ''}</div>
    <div class="card flush scroll-x"><table class="tbl"><thead><tr><th>#</th><th>Club</th><th>P</th><th>GD</th><th>Pts</th></tr></thead><tbody>${sm.table.map(r => `<tr class="${r.id === S.user ? 'me' : ''}"><td>${r.pos}</td><td><button class="tn linkbtn" data-a="clubview" data-t="${r.id}" aria-label="View squad">${dot(S.teams[r.id].c1)}${esc(S.teams[r.id].name)} <span class="mute">›</span></button></td><td>${r.p}</td><td>${r.gd > 0 ? '+' : ''}${r.gd}</td><td><b>${r.pts}</b></td></tr>`).join('')}</tbody></table></div>

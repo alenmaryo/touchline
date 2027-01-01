@@ -13,7 +13,7 @@ FM.SCOUT_MAX = 4;
 // ---------- knowledge ----------
 // Everybody knows something: most about your own division, little about foreign ones, a bit more about famous players.
 function base(S, p) {
-  if (p.tid === S.user || p.yt === S.user) { const c = S.teams[S.user].coach || 1; return [100, 55 + c * 7]; }
+  if (p.tid === S.user || p.yt === S.user || p.loan && p.loan.from === S.user) { const c = S.teams[S.user].coach || 1; return [100, 55 + c * 7]; }
   const fame = p.ovr >= (S.realPlayers ? 84 : 76) ? 22 : p.ovr >= (S.realPlayers ? 78 : 70) ? 8 : 0;
   if (p.tid < 0) return [30, 10];
   const T = S.teams[p.tid], me = S.teams[S.user], nat = FM.natOf(S, p.tid) === FM.natOf(S, S.user);
@@ -29,7 +29,7 @@ const range = (S, p, v, w, salt) => { const f = ((FM.hash(S.sky, p.id, salt) >>>
 const EXACT = p => ({ k: 100, kp: 100, exact: true, ovr: [p.ovr, p.ovr], pot: [p.pot, p.pot], mid: p.ovr, midP: p.pot });
 // What the manager sees: { k, kp, exact, ovr: [lo, hi] or null, pot: [lo, hi] or null, mid, midP }. mid is 0 when nothing is known.
 FM.view = function (S, p) {
-  if (!S.fog || S.mgrs) return EXACT(p);
+  if (!S.fog || !S.know) return EXACT(p);
   const [k, kp] = FM.knows(S, p), exact = k >= 95;
   const ovr = exact ? [p.ovr, p.ovr] : k < 20 ? null : range(S, p, p.ovr, Math.round((100 - k) * 0.2), 'o');
   let pot = p.age >= 24 ? ovr : kp < 20 ? null : range(S, p, p.pot, Math.max(2, Math.round((100 - kp) * 0.24)), 'p'); // from 24 on everybody can see that this is it
@@ -38,7 +38,7 @@ FM.view = function (S, p) {
 };
 // One attribute: exact, a range, or null
 FM.viewAttr = function (S, p, key) {
-  const k = !S.fog || S.mgrs ? 100 : FM.knows(S, p)[0];
+  const k = !S.fog || !S.know ? 100 : FM.knows(S, p)[0];
   return k >= 95 ? [p[key], p[key]] : k < 45 ? null : range(S, p, p[key], Math.round((100 - k) * 0.28), key);
 };
 // Average of a club's best eleven as far as you know it, with ~ when it is a guess

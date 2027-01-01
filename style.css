@@ -256,3 +256,11 @@ h1,h2,h3{font-family:var(--disp);font-weight:800;letter-spacing:.02em;text-trans
 .scout{display:flex;flex-direction:column;gap:8px;margin-top:8px}.scout .mute{font-size:13px}
 .fe.pkin .mn{color:var(--good)}.fe.pkout .mn{color:var(--bad)}.fe.pens{font-weight:700;color:var(--acc)}
 .att b{white-space:nowrap;text-align:right}.nw{white-space:nowrap;margin-right:8px}
+/* contracts, staff, board */
+.wnd{font-size:13px;color:var(--mute);border:1px solid var(--line);border-radius:10px;padding:8px 12px}.wnd b{color:var(--ink)}.wnd.open{border-color:#24663f}.wnd.open b{color:var(--good)}
+.form{display:flex;flex-direction:column;gap:8px;margin-top:10px}.form .mute{font-size:12.5px}.form .micro{margin-top:6px}
+.stepper{display:flex;align-items:center;gap:8px}.stepper b{flex:1;text-align:center;font-size:20px}.stepper .btn{min-width:44px}
+.offmsg{min-height:22px;margin:10px 0 8px;font-size:14px}.btns{display:flex;flex-wrap:wrap;gap:8px}.btns .btn{flex:1 1 40%}.btns .mute{font-size:13px}
+.kv{display:flex;justify-content:space-between;gap:12px;font-size:14px;margin-top:8px}.kv span{color:var(--mute)}
+.lrow{padding:10px 14px;border-top:1px solid var(--line)}.lrow:first-child{border-top:0}.goal{font-size:14px;margin-top:8px;align-items:flex-start}
+.pill.blue{color:var(--blue);border-color:var(--blue)}.talk{padding:12px 14px}.talk .mute{font-size:13px}

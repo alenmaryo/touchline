@@ -1,6 +1,6 @@
 // Personality, morale, development, positions, mentoring, weather: node tests/t_people.js
 const assert = require('assert');
-for (const f of ['data', 'pool', 'people', 'world', 'scout', 'engine', 'game']) require('../' + f + '.js');
+for (const f of ['data', 'pool', 'people', 'world', 'scout', 'deals', 'club', 'engine', 'game']) require('../' + f + '.js');
 const FM = globalThis.FM, store = {};
 globalThis.localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } };
 let n = 0; const t = (name, f) => { f(); n++; console.log('ok  ' + name); };

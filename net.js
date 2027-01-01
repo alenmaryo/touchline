@@ -7,7 +7,7 @@
 (function (G) {
 'use strict';
 const FM = G.FM;
-const PROTO = 2, MAX_HUMANS = 8, SPEEDS = [8, 16, 32, 64], HT_MS = 20000, PAUSE_MS = 60000, PICK_MS = 45000, AI_PICK_MS = 600;
+const PROTO = 3, MAX_HUMANS = 8, SPEEDS = [8, 16, 32, 64], HT_MS = 20000, PAUSE_MS = 60000, PICK_MS = 45000, AI_PICK_MS = 600;
 const { FORMATIONS } = FM;
 const int = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
 const cleanName = s => String(s == null ? '' : s).replace(/[<>"`\u0000-\u001f]/g, '').trim().slice(0, 24) || 'Manager';
@@ -17,7 +17,7 @@ const quiet = fn => { const h = FM.saveHook; FM.saveHook = () => true; try { ret
 class LiveMatch {
   constructor(d) {
     const { hd, ad } = JSON.parse(JSON.stringify(d)); // own copies, identical on every computer
-    this.h = d.h; this.a = d.a; this.seed = d.seed;
+    this.h = d.h; this.a = d.a; this.seed = d.seed; this.key = d.key; this.day = d.day;
     this.m = new FM.Match(hd, ad, { seed: d.seed });
     this.log = []; this.queue = []; this.target = 0; this.sums = {}; this.applied = 0;
     for (const c of d.log || []) this.order(c);
@@ -47,7 +47,7 @@ class LiveMatch {
 // ---------- league state as small pieces of JSON ----------
 function pack(S) {
   FM.commitManager(S);
-  const o = new Map(), skip = new Set(['players', 'teams', 'reports', 'fixtures', 'mgrs', 'user', 'manager', 'board', 'cashHist', 'ledger', 'inbox', 'history', 'news', 'seasonSummary', 'rng', 'seed', '_names', '_aiMoved']);
+  const o = new Map(), skip = new Set(['players', 'teams', 'reports', 'fixtures', 'mgrs', 'user', 'rng', 'seed', '_names', '_aiMoved', ...FM.internal.MGR]);
   for (const id in S.players) o.set('p:' + id, JSON.stringify(S.players[id]));
   for (const T of S.teams) o.set('t:' + T.id, JSON.stringify(T));
   for (const k in S.reports) o.set('r:' + k, JSON.stringify(S.reports[k]));
@@ -63,7 +63,7 @@ function applyPatch(S, set, del) {
   for (const key in set) {
     const t = key[0], id = key.slice(2), v = set[key];
     if (id === '__proto__') continue;
-    if (t === 'm') { for (const k of ['manager', 'board', 'cashHist', 'ledger', 'inbox', 'history', 'news', 'seasonSummary']) S[k] = v[k]; S.user = v.tid; }
+    if (t === 'm') { for (const k of FM.internal.MGR) S[k] = v[k]; S.user = v.tid; }
     else if (PLACE[t]) S[PLACE[t]][id] = v;
     else if (t === 'k') S[id] = v;
   }
@@ -85,7 +85,21 @@ function applySetup(S, T, d) {
 }
 
 // ---------- host ----------
-const DEF_OPTS = { size: 8, legs: 1, equal: true, transfers: true, timer: 0, draft: 'off' };
+// league: a few evenings with FM.TEAMS, one division. career: one country, two divisions, everything a career has.
+const lobbyClubs = o => o.mode === 'career' ? FM.worldClubs().filter(c => c.lg < 2) : FM.TEAMS;
+// Requests in a shared career: [what it does, may it be a transfer]. Arguments arrive cleaned: whole numbers, known words, plain objects.
+const id = v => int(v, 0, 1e9) ? v : -1, numb = v => typeof v === 'number' && Number.isFinite(v) ? v : null;
+const offer = o => { o = o && typeof o === 'object' ? o : {}; const l = o.loan && typeof o.loan === 'object' ? { share: numb(o.loan.share), opt: numb(o.loan.opt) || 0 } : null; return l ? { loan: l } : { fee: numb(o.fee), sell: numb(o.sell) || 0, swap: o.swap == null ? null : id(o.swap) }; };
+const terms = o => { o = o && typeof o === 'object' ? o : {}; return { wage: numb(o.wage), years: numb(o.years), bonus: numb(o.bonus) || 0, role: numb(o.role), rc: numb(o.rc) || 0 }; };
+const job = j => { if (!j || typeof j !== 'object') return null; const nat = int(j.nat, -1, FM.NATIONS.length - 1) ? j.nat : -1; return j.t === 'opp' ? { t: 'opp' } : j.t === 'player' ? { t: 'player', pid: id(j.pid) } : j.t === 'nat' ? { t: 'nat', nat: Math.max(0, nat) } : { t: 'find', nat, pos: FM.POS_ORDER.includes(j.pos) ? j.pos : null, age: int(j.age, 16, 40) ? j.age : null }; };
+const OPS = {
+  bid: [(S, a) => FM.bid(S, id(a[0]), offer(a[1])), 1], approach: [(S, a) => FM.approach(S, id(a[0])), 1], offerTerms: [(S, a) => FM.offerTerms(S, id(a[0]), terms(a[1]))], dropDeal: [(S, a) => FM.dropDeal(S, id(a[0]))],
+  counterBid: [(S, a) => FM.counterBid(S, id(a[0]), numb(a[1])), 1], toggleLoan: [(S, a) => FM.toggleLoan(S, id(a[0])), 1], buyOption: [(S, a) => FM.buyOption(S, id(a[0])), 1], recall: [(S, a) => FM.recall(S, id(a[0]))], terminate: [(S, a) => FM.terminate(S, id(a[0]))],
+  hireStaff: [(S, a) => FM.hireStaff(S, id(a[0]))], fireStaff: [(S, a) => FM.fireStaff(S, id(a[0]))], buildFac: [(S, a) => FM.buildFac(S, String(a[0]))],
+  promoteYouth: [(S, a) => FM.promoteYouth(S, id(a[0]))], releaseYouth: [(S, a) => FM.releaseYouth(S, id(a[0]))], hireScout: [(S, a) => FM.hireScout(S, id(a[0]))], fireScout: [(S, a) => FM.fireScout(S, id(a[0]))],
+  setJob: [(S, a) => FM.setJob(S, id(a[0]), job(a[1]))], toggleShort: [(S, a) => S.players[id(a[0])] ? FM.toggleShort(S, a[0]) : { ok: false, msg: 'Player not found.' }]
+};
+const DEF_OPTS = { mode: 'league', fog: true, size: 8, legs: 1, equal: true, transfers: true, timer: 0, draft: 'off' };
 class MpHost {
   // saved: what save() returned earlier, to carry on with a league. onSave is called when there is something new to keep.
   constructor(o) {
@@ -144,7 +158,7 @@ class MpHost {
   // ---------- lobby ----------
   // In the lobby tid is an index into FM.TEAMS, afterwards a club of the league.
   on_club(me, d) {
-    if (this.stage === 'lobby') { if (d.i === null) me.tid = null; else if (int(d.i, 0, FM.TEAMS.length - 1) && !this.members.some(m => m !== me && m.tid === d.i)) me.tid = d.i; }
+    if (this.stage === 'lobby') { if (d.i === null) me.tid = null; else if (int(d.i, 0, lobbyClubs(this.opts).length - 1) && !this.members.some(m => m !== me && m.tid === d.i)) me.tid = d.i; }
     else if (this.stage === 'hub' && me.tid == null && int(d.i, 0, this.S.teams.length - 1) && !FM.isHuman(this.S, d.i)) {
       me.tid = d.i; quiet(() => FM.addManager(this.S, d.i, me.name)); this.changed();
     }
@@ -154,6 +168,8 @@ class MpHost {
     if (!me.host) return; const o = d.o || {}, n = this.opts;
     if ([0, 60, 120, 300].includes(o.timer)) n.timer = o.timer;
     if (this.stage === 'lobby') {
+      if (['league', 'career'].includes(o.mode) && o.mode !== n.mode) { n.mode = o.mode; for (const m of this.members) if (m.tid >= lobbyClubs(n).length) m.tid = null; }
+      if (typeof o.fog === 'boolean') n.fog = o.fog;
       if ([4, 6, 8, 12].includes(o.size)) n.size = o.size;
       if (o.legs === 1 || o.legs === 2) n.legs = o.legs;
       if (typeof o.equal === 'boolean') n.equal = o.equal;
@@ -164,6 +180,7 @@ class MpHost {
   }
   on_begin(me) {
     if (!me.host || this.stage !== 'lobby') return;
+    if (this.opts.mode === 'career') return this.beginCareer();
     const n = Math.max(this.opts.size, this.members.length + this.members.length % 2), rnd = a => a[Math.floor(Math.random() * a.length)];
     const free = () => FM.TEAMS.map((_, i) => i).filter(i => !this.members.some(m => m.tid === i));
     for (const m of this.members) if (m.tid == null) m.tid = rnd(free());
@@ -183,6 +200,17 @@ class MpHost {
     });
     this.turn();
     this.stage = 'hub'; this.changed(); this.room();
+  }
+
+  beginCareer() {
+    const all = lobbyClubs(this.opts), free = () => all.map((_, i) => i).filter(i => !this.members.some(m => m.tid === i)); this.opts.size = all.length; this.opts.draft = 'off'; this.opts.legs = 2;
+    for (const m of this.members) if (m.tid == null) { const f = free(); m.tid = f[Math.floor(Math.random() * f.length)]; }
+    quiet(() => {
+      const shift = FM.econShift, S = FM.makeWorld(this.members[0].tid, this.members[0].name, { country: true, fog: this.opts.fog }); FM.econShift = shift;
+      S.mgrs = [{ tid: S.user, manager: S.manager }]; if (!this.opts.transfers) S.noTransfers = true; this.S = S;
+      this.members.slice(1).forEach(m => FM.addManager(S, m.tid, m.name)); FM.withRng(S, () => FM.deepen(S));
+    });
+    this.turn(); this.stage = 'hub'; this.changed(); this.room();
   }
 
   // ---------- draft ----------
@@ -256,6 +284,7 @@ class MpHost {
     else if (d.op === 'toggleList') { if (own) { run(() => FM.toggleList(S, p.id)); r = { ok: true }; } }
     else if (d.op === 'answerBid') r = run(() => FM.answerBid(S, a[0], a[1] === true));
     else if (d.op === 'setFocus') { if (own) r = run(() => FM.setFocus(S, p.id, typeof a[1] === 'string' ? a[1] : null)); }
+    else if (S.deep && Object.prototype.hasOwnProperty.call(OPS, d.op)) { const o = OPS[d.op]; if (o[1] && S.noTransfers && !(d.op === 'approach' && own)) return reply({ ok: false, msg: 'Transfers are off in this league.' }); r = run(() => o[0](S, a)); }
     else if (d.op === 'talk') r = run(() => FM.talk(S, a[0], a[1]));
     else if (d.op === 'setLearn') r = run(() => FM.setLearn(S, a[0], typeof a[1] === 'string' ? a[1] : null));
     else if (d.op === 'setMentor') r = run(() => FM.setMentor(S, a[0], int(a[1], 0, 1e9) ? a[1] : null));
@@ -268,9 +297,10 @@ class MpHost {
   startRound() {
     const S = this.S, round = S.round, playing = tid => this.members.some(m => m.link && m.tid === tid);
     this.deadline = 0; this.stage = 'live';
-    const list = quiet(() => S.fixtures[round].filter(m => FM.isHuman(S, m.h) || FM.isHuman(S, m.a)).map(m => FM.prepareSides(S, m, round, playing)));
+    const cup = S.cups ? FM.cupsDue(S) : []; // a cup round comes before the league matchday
+    const list = quiet(() => (cup.length ? cup.flatMap(c => c.rounds[c.rounds.length - 1]) : S.fixtures[round]).filter(m => FM.isHuman(S, m.h) || FM.isHuman(S, m.a)).map(m => FM.prepareSides(S, m, round, playing)));
     this.live = { round, speed: 2, paused: false, pausedAt: 0, acc: 0, list: list.map(prep => {
-      const d = { h: prep.fixture.h, a: prep.fixture.a, hd: prep.hd, ad: prep.ad, seed: prep.seed };
+      const d = { h: prep.fixture.h, a: prep.fixture.a, hd: prep.hd, ad: prep.ad, seed: prep.seed, key: FM.reportKey(S, round, prep.fixture), day: S.cups ? FM.dayName(S, prep.fixture, round) : 'Matchday ' + (round + 1) };
       return { prep, d: JSON.parse(JSON.stringify(d)), lm: new LiveMatch(d), ht: 0, go: new Set() };
     }) };
     this.lastT = this.now();
@@ -388,7 +418,7 @@ class MpClient {
 // Data channels want small messages. ASCII only, so cutting anywhere is safe.
 const CHUNK = 14000;
 FM.net = {
-  PROTO, SPEEDS, MAX_HUMANS, LiveMatch, MpHost, MpClient, cleanName,
+  PROTO, SPEEDS, MAX_HUMANS, lobbyClubs, LiveMatch, MpHost, MpClient, cleanName,
   frames(obj) {
     const s = JSON.stringify(obj).replace(/[\u007f-\uffff]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4)), out = [];
     for (let i = 0; i < s.length; i += CHUNK) out.push((i + CHUNK >= s.length ? '.' : '+') + s.slice(i, i + CHUNK));

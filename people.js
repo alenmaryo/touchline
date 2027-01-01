@@ -86,7 +86,8 @@ function develop(p, mul, focus) {
 const mulOf = (S, T) => { if (!T) return 0.8; if (!FM.isHuman(S, T.id)) return 1.15; const i = FM.trainInfo(T); return i.coachMul * (FM.INTENSITY[i.intensity] || FM.INTENSITY.normal).gain; };
 
 // ---------- every matchday ----------
-const wants = (p, rank) => (rank < 11 ? 0.72 : rank < 16 ? 0.38 : rank < 20 ? 0.16 : 0.04) * (p.age <= 20 ? 0.6 : 1) * (0.8 + p.h[AMB] / 55); // share of the minutes a player of his standing expects
+const wants = (p, rank) => p.role != null && p.loan == null ? Math.max(FM.ROLE_SHARE[p.role], FM.ROLE_SHARE[p.role] * 0.4 + 0.5 * usual(p, rank)) : usual(p, rank);
+const usual = (p, rank) => (rank < 11 ? 0.72 : rank < 16 ? 0.38 : rank < 20 ? 0.16 : 0.04) * (p.age <= 20 ? 0.6 : 1) * (0.8 + p.h[AMB] / 55); // share of the minutes a player of his standing expects
 FM.moodWhy = function (S, p) {
   const T = S.teams[p.tid]; if (!T || !p.h) return '';
   if (p.wants) return 'He wants to leave the club.'; if (p.inj > 0) return 'He is injured and cannot wait to play again.';
@@ -107,9 +108,9 @@ FM.peopleWeek = function (S, results) { // results: club id -> 1 win, 0 draw, -1
       const gap = p.inj > 0 ? 0 : p.mw - want, target = 60 + clamp(gap * 55, -34, 16) * (gap < 0 ? 1.25 - p.h[LOY] / 40 : 1);
       p.mor = r2(clamp(p.mor + (target - p.mor) * 0.1 + res * 1.1, 1, 100));
       if (p.prom && S.season * 100 + S.round >= p.prom) { delete p.prom; if (p.mw >= 0.5) { p.mor = Math.min(100, p.mor + 6); say(`${p.name} is glad you kept your promise of playing time.`, 'good'); } else { p.mor = Math.max(1, p.mor - 22); say(`You promised ${p.name} playing time and did not keep it. He is angry.`, 'bad'); } }
-      if (human && !p.wants && p.mor < 28) { p.wants = true; say(`${p.name} is unhappy and wants to leave.`, 'bad'); } else if (p.wants && p.mor > 45) { delete p.wants; say(`${p.name} has settled again and no longer wants to leave.`, 'good'); }
+      if (human && !p.wants && p.mor < 28 && !p.loan) { p.wants = true; say(`${p.name} is unhappy and wants to leave.`, 'bad'); } else if (p.wants && p.mor > 45) { delete p.wants; say(`${p.name} has settled again and no longer wants to leave.`, 'good'); }
       if (p.learn) {
-        p.learn[1] = r2(p.learn[1] + (4 + p.h[PRO] * 0.25 + (T.coach || 1)) * (0.4 + 0.75 * FM.compat(p.pos, p.learn[0])));
+        p.learn[1] = r2(p.learn[1] + (4 + p.h[PRO] * 0.25 + (T.coach || 1) + FM.staffSkill(T, 'assist') * 0.7) * (0.4 + 0.75 * FM.compat(p.pos, p.learn[0])));
         if (p.learn[1] >= 100) { (p.alt = p.alt || []).push(p.learn[0]); say(`${p.name} can now play ${p.learn[0]} as a natural position.`, 'good'); delete p.learn; }
       }
       if (p.men != null) {
@@ -118,7 +119,7 @@ FM.peopleWeek = function (S, results) { // results: club id -> 1 win, 0 draw, -1
       }
     });
   }
-  for (const p of Object.values(S.players)) if (p.tid === -2) { const T = S.teams[p.yt]; p.mw = 0.5; develop(p, T ? 0.9 + 0.15 * (T.academy || 0) : 0.9, null); } // youth team: matches of their own, the academy is their coach
+  for (const p of Object.values(S.players)) if (p.tid === -2) { const T = S.teams[p.yt]; p.mw = 0.5; develop(p, T ? 0.9 + 0.15 * (T.academy || 0) + 0.07 * FM.staffSkill(T, 'youth') : 0.9, null); } // youth team: matches of their own, the academy is their coach
     else if (p.tid < 0) { p.mw = r2(p.mw * 0.85); develop(p, 0.8, null); }
 };
 
