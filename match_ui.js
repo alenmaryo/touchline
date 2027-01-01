@@ -133,9 +133,11 @@ window.addEventListener('resize', () => { if (demo.m && demo.size && UI.screen =
 window.addEventListener('orientationchange', () => setTimeout(() => { if (demo.m && demo.size && UI.screen === 'title') demo.size(); layout(); }, 250));
 
 // ---------------- match shell ----------------
+// '3d': run and shoot in third person; true: the quick 2D shot; false: the players decide. Without WebGL 3D falls back to 2D.
+const momentMode = () => !FM.opts.moments ? false : FM.opts.momentView !== '2d' && FM.can3D() ? '3d' : true;
 function startMatch() {
   const S = FM.S, prep = FM.prepareUserMatch(S);
-  prep.match.opts.moments = !!FM.opts.moments;
+  prep.match.opts.moments = momentMode(); if (prep.match.opts.moments === '3d') FM.load3D().catch(() => {});
   UI.m = { prep, match: prep.match, speed: 1, paused: false, acc: 0, hold: 0, evIdx: 0, tab: 'feed', started: false, over: false, ht: false, sel: null, feed: [], hudT: 0, clk: '', flashT: 0, geom: null };
   UI.screen = 'match'; UI.sheet = null;
   FM.render();
@@ -265,7 +267,8 @@ D.addEventListener('visibilitychange', () => { if (D.hidden && UI.m && !UI.m.mp 
 function matchFrame(dt) {
   const M = UI.m, m = M.match;
   if (M.mp) return FM.mp.frame(M, dt);
-  m.opts.moments = !!FM.opts.moments && M.speed < 4; // no key moments at Max speed
+  if (M.action) return;
+  m.opts.moments = M.speed < 4 && momentMode(); // no key moments at Max speed
   const running = M.started && !M.paused && !UI.sheet && !M.over && m.state === 'play';
   if (running) {
     if (M.hold > 0) M.hold -= dt * 1000;
@@ -316,6 +319,15 @@ FM.matchTools = { box, handleEvents, drawNow, renderPanel, updateInfo, syncCtl, 
 const GX = 150, GW = 100, GY = 120, GH = 67, HOLD_MS = 900, WAIT_MS = 9000;
 function showMoment() {
   const M = UI.m, m = M.match, mo = m.moment; if (!mo) return;
+  if (m.opts.moments === '3d' && !M.flat) {
+    if (FM.ready3D()) { start3D(M); return; }
+    if (!M.loading) { // the 3D files are still on their way: wait a moment, then fall back to the 2D shot
+      M.loading = true; flash('BIG CHANCE', 'Loading'); let over = false;
+      const go = ok => { if (over) return; over = true; M.loading = false; if (UI.m !== M || m.state !== 'moment') return; if (!ok) M.flat = true; showMoment(); };
+      FM.load3D().then(() => go(true), () => go(false)); setTimeout(() => go(false), 6000);
+    }
+    return;
+  }
   const wrap = $('.pitchwrap'); if (!wrap) return;
   let el = $('#moment'); if (!el) { el = D.createElement('div'); el.id = 'moment'; wrap.appendChild(el); }
   const c = mo.c, kx = GX + mo.kOff * 0.5 * GW;
@@ -343,6 +355,22 @@ function showMoment() {
   clearTimeout(M.momT); M.momT = setTimeout(() => finishMoment(null), WAIT_MS);
   drawNow(1);
 }
+function start3D(M) {
+  const m = M.match; M.action = true; M.acc = 0; const o = $('#ovl'); if (o) o.innerHTML = '';
+  const end = r => { M.action = false; if (UI.m !== M || m.state !== 'moment') return; if (r) m.resolveAction(r); else m.resolveMoment(null); drawNow(1); };
+  try { FM.startAction(m, end); } catch (e) { console.error(e); FM.stopAction(); M.action = false; M.flat = true; showMoment(); }
+}
+// One chance from a made-up match, on a copy of the career: nothing in it counts.
+FM.practice = done => FM.load3D().then(() => {
+  if (FM.actionOn()) return; let m = null;
+  for (let g = 0; g < 40 && !m; g++) {
+    const mine = FM.S, j = FM.serialize(), S = j ? JSON.parse(j) : FM.newGame(0, ''); FM.S = mine; S.rng = FM.newSeed(); const x = FM.prepareUserMatch(S).match; x.opts.moments = '3d';
+    while (x.state !== 'ended' && x.state !== 'moment') { if (x.state === 'halftime') x.startSecondHalf(); x.step(); }
+    if (x.state === 'moment') m = x;
+  }
+  if (!m) throw new Error('no chance'); FM.startAction(m, r => done && done(r));
+}).catch(e => { console.error(e); FM.stopAction(); FM.toast('Practice is not possible right now.'); });
+A.practice = () => FM.practice();
 function finishMoment(aim) {
   const M = UI.m; if (!M) return; clearTimeout(M.momT);
   const el = $('#moment'); if (el) el.remove();

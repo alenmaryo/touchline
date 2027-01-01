@@ -6,8 +6,8 @@
     "tr": "Mobil öncelikli 2D futbol menajerlik oyunu. Dört ülkedeki 96 kurgusal kulüpten birini seç ya da arkadaşlarınla ortak kariyer oyna. Canlı maçlar, kupalar, altyapı, gözlemciler, sözleşmeler, kiralık, personel ve tesisler.",
     "en": "A mobile-first 2D football manager. Pick one of 96 fictional clubs in four countries, or share a career with friends. Live matches, cups, youth, scouts, contracts, loans, staff and facilities."
   },
-  "version": "1.6.0",
-  "sha": "0e14209",
+  "version": "1.7.0",
+  "sha": "87e035f",
   "developer": "alenmaryo",
   "genre": [
     "Sports",

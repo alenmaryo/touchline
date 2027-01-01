@@ -2,6 +2,7 @@
 'use strict';
 // Match-engine calibration (targets per match: ~2.6 goals, ~12-13 shots per team, ~0.3 penalties, ~0.05 red cards per team)
 const MOMENT_GAP = 720; // at least 12 match minutes between two key moments
+const MOMENT_GAP_3D = 900; // they take longer to play
 const SHOT_RATE = 1.4, FINISHING = 1.55, PEN_AWARD = 0.1;
 const FM = G.FM;
 const { clamp, rnd, rint, pick, randn, FORMATIONS } = FM;
@@ -545,8 +546,8 @@ class Match {
   // until resolveMoment() is called with the user's aim, or with null to let the player decide.
   wantsMoment(c, dG) {
     if (!this.opts.moments || this.moment || this.setPiece || c.role === 'GK') return false;
-    if (!this.teams[c.side].isUser || dG > 18) return false;
-    if (this.t - (this.lastMoment == null ? -1e9 : this.lastMoment) < MOMENT_GAP) return false;
+    if (!this.teams[c.side].isUser || dG > (this.opts.moments === '3d' ? 28 : 18)) return false; // in 3D he can still run with it
+    if (this.t - (this.lastMoment == null ? -1e9 : this.lastMoment) < (this.opts.moments === '3d' ? MOMENT_GAP_3D : MOMENT_GAP)) return false;
     return true;
   }
   startMoment(c, dG, nd) {
@@ -588,6 +589,34 @@ class Match {
     this.lastShot = { ep: c, dG: mo.dG };
     this.launch(c, { kind: 'shot', outcome, tx, ty, speed: 18 + power * 16 });
     return { outcome, x, h };
+  }
+
+  // The moment was played out in 3D (action.js): book what happened and let the match go on from there.
+  resolveAction(r) {
+    const mo = this.moment; if (!mo) return;
+    this.moment = null; this.state = 'play'; this.setPiece = null;
+    const side = mo.c.side, T = this.teams[side], O = this.teams[1 - side], b = this.ball, find = id => T.players.find(p => p.id === id) || O.players.find(p => p.id === id);
+    const time = clamp(r.time || 0, 0, 15); this.t += time; T.stats.poss += time;
+    for (const q of r.pos) { const p = find(q.id); if (p && p.onPitch) { p.x = p.px = q.x; p.y = p.py = q.y; p.vx = p.vy = 0; p.dribT = null; } }
+    b.owner = null; b.flight = null; b.vx = b.vy = b.h = 0; b.x = b.px = r.ball.x; b.y = b.py = r.ball.y; this.lastSide = this.possSide = side;
+    for (const q of r.passes) {
+      const from = find(q.from), to = find(q.to); from.st.passes++; T.stats.passes++; this.lastPasser = from;
+      if (q.ok) { from.st.passOk++; T.stats.passOk++; this.lastPass = { from, to, t: this.t }; }
+    }
+    const c = find(r.hero), by = find(r.by);
+    if (r.type === 'shot') {
+      c.st.shots++; T.stats.shots++; if (r.outcome === 'goal' || r.outcome === 'saved') { c.st.sot++; T.stats.sot++; }
+      const k = find(r.block); if (k) k.st.blocks = (k.st.blocks || 0) + 1;
+      if (r.outcome !== 'blocked') { b.x = side === 0 ? L + 0.4 : -0.4; b.y = clamp(b.y, W / 2 - 12, W / 2 + 12); }
+      this.lastShot = { ep: c, dG: r.dG };
+      this.shotResolve({ from: c, outcome: r.outcome, wood: r.wood, side });
+      if (!b.owner && !b.flight && this.pauseT <= 0) this.checkOut();
+    } else if (r.type === 'foul') this.foul(by, c, true);
+    else if (r.type === 'out') { b.x = r.out.x; b.y = r.out.y; if (!this.checkOut()) b.vx = 0; }
+    else {
+      if (r.type === 'tackle') { by.st.tackles++; O.stats.tackles++; this.ev('tackle', by.side, `${surname(by.name)} wins the ball from ${surname(c.name)}.`); }
+      this.possess(by); if (by.role === 'GK') { by.decT = 1.6; this.setPiece = 'goalkick'; }
+    }
   }
 
   shotOdds(c, dG, nd) {
@@ -648,7 +677,7 @@ class Match {
       return;
     }
     if (f.outcome === 'miss') {
-      this.ev('miss', c.side, pick([`${S} drags a shot wide from ${dist}m.`, `${S} fires over the bar.`, `${S} shoots from ${dist}m but it flies off target.`]), { pid: c.id });
+      this.ev('miss', c.side, f.wood ? `${S} hits the ${f.wood}!` : pick([`${S} drags a shot wide from ${dist}m.`, `${S} fires over the bar.`, `${S} shoots from ${dist}m but it flies off target.`]), { pid: c.id });
       this.lastSide = c.side; b.vx = (c.side ? -1 : 1) * 2; b.vy = 0;
       return;
     }
@@ -698,11 +727,11 @@ class Match {
     }
   }
 
-  foul(def, att) {
+  foul(def, att, given) { // given: the referee has already blown
     const DT_ = this.teams[def.side], AT = this.teams[att.side];
     const inBox = (att.side === 0 ? att.x > L - 16.5 : att.x < 16.5) && Math.abs(att.y - W / 2) < 20.15;
     // attackers spend a lot of time in the box, but referees only give a penalty for a small share of contacts there
-    if (inBox && FM.random() > PEN_AWARD) { def.tackleCD = 1.5; return; }
+    if (inBox && !given && FM.random() > PEN_AWARD) { def.tackleCD = 1.5; return; }
     def.st.fouls++; DT_.stats.fouls++;
     const r = FM.random(); let card = null;
     if (r < 0.002) card = 'red'; else if (r < 0.002 + (inBox ? 0.14 : 0.09)) card = 'yellow';
@@ -869,7 +898,7 @@ class Match {
 }
 
 // everything called from outside that can draw a random number runs on the match's own source
-for (const k of ['step', 'startSecondHalf', 'substitute', 'setFormation', 'resolveMoment']) {
+for (const k of ['step', 'startSecondHalf', 'substitute', 'setFormation', 'resolveMoment', 'resolveAction']) {
   const f = Match.prototype[k];
   Match.prototype[k] = function (a, b, c) { const old = FM.useRng(this); try { return f.call(this, a, b, c); } finally { FM.useRng(old); } };
 }

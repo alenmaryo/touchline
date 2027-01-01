@@ -57,6 +57,7 @@ There is no game server: browsers connect to each other with WebRTC. The free pu
 - Four fictional countries with two divisions each (96 clubs), promotion and relegation, a cup in every country and a Continental Cup, with penalty shoot-outs
 - A youth intake every season and a youth team of your own
 - Other clubs' players are only as clear as you know them: send scouts to explore a country, find a type of player, watch one man or your next opponent (can be switched off)
+- Big chances in third person: run with the ball, beat your man with a skill move, shoot or pass, seen from behind your player in 3D. Three levels, keyboard and mouse or touch, with a quick 2D shot for those who prefer it
 - Weather that changes how a match plays, with a forecast before you pick the team
 - Contracts, and transfers in two steps: first a fee with the club (sell-on share, a player in exchange), then wage, length, role and release clause with the player. Free transfers, summer and winter windows, loans both ways
 - A wage budget, staff you hire, a training ground, youth centre and stadium you build, a three-year plan from the board, job offers, club records and legends
@@ -79,8 +80,10 @@ There is no game server: browsers connect to each other with WebRTC. The free pu
 - `net.js` – leagues with friends: host, client and protocol, without any network or screen code
 - `mp_ui.js` – connections (PeerJS) and screens for leagues with friends; `peerjs.min.js` is PeerJS 1.5.5 (MIT)
 - `ui.js`, `world_ui.js`, `club_ui.js`, `match_ui.js` – screens and canvas match renderer
+- `action.js` – the key moment in third person: running, skill moves, shots, passes, defenders and keeper, without any screen code; `action_ui.js` draws it in 3D and reads the controls
+- `three.min.js` is Three.js r160 (MIT); `actors.js` holds the 3D footballer and his animations, made by `tools/build_actors.py` from [Gameplay Football](https://github.com/google-research/football/tree/master/third_party/gfootball_engine) by Bastiaan Konings Schuiling (public domain). Both are only loaded when a match needs them
 - `boot.js` – startup
-- `tests/run.js` – assertion tests with a seeded RNG (`node tests/run.js`); `t_seed.js` covers replays and save files, `t_people.js` players and their development, `t_world.js` leagues, cups, youth and scouting, `t_deals.js` contracts, loans, staff and the board, `t_net.js` leagues with friends over a simulated network; the other `t_*.js` are stat-printing calibration scripts
+- `tests/run.js` – assertion tests with a seeded RNG (`node tests/run.js`); `t_seed.js` covers replays and save files, `t_people.js` players and their development, `t_world.js` leagues, cups, youth and scouting, `t_deals.js` contracts, loans, staff and the board, `t_net.js` leagues with friends over a simulated network, `t_action.js` the chances in third person; the other `t_*.js` are stat-printing calibration scripts
 
 ## License
 
