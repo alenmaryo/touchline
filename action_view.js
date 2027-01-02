@@ -54,7 +54,7 @@ function paintHead(x, X, Y, W, H, k) { // a cylinder: the face is in the middle;
   const sk = k.skin, dk = shade(sk, 0.55), red = shade(sk, 0.8), ov = (u, v, rx, ry, c) => { x.fillStyle = c; x.beginPath(); x.ellipse(px(u), py(v), rx * e, ry * e, 0, 0, 7); x.fill(); };
   x.fillStyle = sk; x.fillRect(X, Y, W, H); speckle(x, X, Y, W, H, 260, rgba(dk, 0.05), 'rgba(255,225,200,.05)');
   soft(0.5, 0.2, 0.3, 0.13, dk, 0.55); for (const s of [-1, 1]) { soft(0.5 + s * 0.075, 0.5, 0.05, 0.08, '#c2583f', 0.16); soft(0.5 + s * 0.058, 0.625, 0.045, 0.06, dk, 0.5); soft(0.5 + s * 0.25, 0.56, 0.035, 0.09, dk, 0.45); soft(0.5 + s * 0.13, 0.42, 0.05, 0.14, dk, 0.2); }
-  if (k.beard) { for (let i = 0; i < 1500; i++) { const a = (sr() - 0.5) * 0.44, v = 0.27 + sr() * 0.24 - abs(a) * 0.02, lip = abs(a) < 0.045 && v > 0.375 && v < 0.425; if (lip || v > 0.46 && abs(a) < 0.13) continue; x.fillStyle = rgba(k.hair, k.beard); x.fillRect(px(0.5 + a), py(v), 1.2 * e, 2.4 * e); } }
+  if (k.beard) { for (let i = 0; i < 620; i++) { const a = (sr() - 0.5) * 0.44, v = 0.27 + sr() * 0.24 - abs(a) * 0.02, lip = abs(a) < 0.045 && v > 0.375 && v < 0.425; if (lip || v > 0.46 && abs(a) < 0.13) continue; x.fillStyle = rgba(k.hair, k.beard * 0.6); x.fillRect(px(0.5 + a), py(v), 1.9 * e, 3.4 * e); } }
   soft(0.5, 0.5, 0.014, 0.1, '#ffe9d6', 0.25); soft(0.5 - 0.017, 0.478, 0.011, 0.018, dk, 0.8); soft(0.5 + 0.017, 0.478, 0.011, 0.018, dk, 0.8); soft(0.5, 0.465, 0.03, 0.014, dk, 0.5);
   ov(0.5, 0.404, 11.5, 2.7, shade(sk, 0.62)); ov(0.5, 0.392, 9.5, 2.5, rgba('#b0564c', 0.5)); x.fillStyle = shade(sk, 0.38); x.fillRect(px(0.5) - 11 * e, py(0.4) - 0.6 * e, 22 * e, 1.3 * e);
   for (const s of [-1, 1]) { const u = 0.5 + s * 0.058; ov(u, 0.622, 6.6, 3.1, shade(sk, 0.5)); ov(u, 0.619, 5.8, 2.5, '#efece6'); ov(u, 0.62, 2.5, 2.5, k.eyes); ov(u, 0.62, 1.2, 1.3, '#0a0807'); x.strokeStyle = shade(sk, 0.3); x.lineWidth = 1.3 * e; x.beginPath(); x.ellipse(px(u), py(0.621), 6.4 * e, 3 * e, 0, PI, 2 * PI); x.stroke();
@@ -62,8 +62,10 @@ function paintHead(x, X, Y, W, H, k) { // a cylinder: the face is in the middle;
   if (k.style !== 'bald') { x.fillStyle = k.hair; for (let i = 0; i < 90; i++) { const u = i / 89, a = abs(u - 0.5), v = a < 0.13 ? 0.8 : a < 0.2 ? 0.8 - (a - 0.13) * 1.7 : a < 0.27 ? 0.66 : 0.66 - (a - 0.27) * 1.5; x.fillRect(px(u) - 2 * e, py(1), 4 * e, (1 - v + (sr() - 0.5) * 0.02) * H); } } else soft(0.5, 0.86, 0.5, 0.2, k.hair, 0.3);
   void red;
 }
+const wardrobe = new Map(); // painted once for each player and match
+function kitOf(k) { const key = [k.id, k.shirt, k.num, k.name].join('|'); let t = wardrobe.get(key); if (!t) { t = kitPicture(k); wardrobe.set(key, t); } return t; }
 function kitPicture(k) {
-  const S = V.touch ? 512 : 1024, u = S / 700, c = D.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'), box = (col, a, b, w, h) => { x.fillStyle = col; x.fillRect(a * u, b * u, w * u, h * u); };
+  const S = V.touch ? 512 : 1024, u = S / 700, c = D.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d', { willReadFrequently: true }), box = (col, a, b, w, h) => { x.fillStyle = col; x.fillRect(a * u, b * u, w * u, h * u); };
   x.fillStyle = k.skin; x.fillRect(0, 0, S, S); box(k.shirt, 0, 0, 700, 300); const trim = k.trim;
   if (k.look === 1) for (const o of [0, 350]) for (let i = 0; i < 5; i++) box(shade(k.shirt, lum(k.shirt) > 128 ? 0.87 : 1.3), o + 82 + i * 42, 0, 20, 300);
   if (k.look === 2) box(trim, 60, 150, 230, 34);
@@ -77,7 +79,7 @@ function kitPicture(k) {
   const at = n => { const [l, b, w, h] = DATA.patch[n]; return [l * S, (1 - b - h) * S, w * S, h * S]; };
   for (const n of ['arm', 'knee']) { const r = at(n); x.fillStyle = k.skin; x.fillRect(r[0] - 4, r[1] - 4, r[2] + 8, r[3] + 8); speckle(x, ...r, 200, rgba(shade(k.skin, 0.6), 0.07), 'rgba(255,225,200,.05)'); } if (k.gk) { const r = at('arm'); x.fillStyle = k.shirt; x.fillRect(r[0] - 4, r[1] - 4, r[2] + 8, r[3] * 0.72 + 4); x.fillStyle = '#eef1f0'; x.fillRect(r[0] - 4, r[1] + r[3] * 0.7, r[2] + 8, r[3] * 0.3 + 4); x.fillStyle = '#ff7a3c'; x.fillRect(r[0] - 4, r[1] + r[3] * 0.7, r[2] + 8, r[3] * 0.06); } { const r = at('boot'); x.fillStyle = k.boot; x.fillRect(r[0] - 4, r[1] - 4, r[2] + 8, r[3] + 8); }
   for (const [n, col] of [['skin', k.skin], ['hair', k.hair], ['boot', k.boot], ['sole', '#d8dcd8']]) { const s = DATA.swatch[n]; x.fillStyle = col; x.fillRect((s[0] - 0.045) * S, (1 - s[1] - 0.028) * S, 0.09 * S, 0.056 * S); }
-  { const r = at('hair'); x.fillStyle = k.hair; x.fillRect(r[0] - 6, r[1] - 6, r[2] + 12, r[3] + 12); for (let i = 0; i < 900; i++) { const a = r[0] + sr() * r[2], y = r[1] + sr() * r[3], l = (0.15 + sr() * 0.4) * r[3]; x.strokeStyle = sr() < 0.55 ? rgba(shade(k.hair, 0.45), 0.5) : rgba(shade(k.hair, 1.7), 0.3); x.lineWidth = 0.8 + sr(); x.beginPath(); x.moveTo(a, y); x.lineTo(a + (sr() - 0.5) * 8, y + l); x.stroke(); } }
+  { const r = at('hair'); x.fillStyle = k.hair; x.fillRect(r[0] - 6, r[1] - 6, r[2] + 12, r[3] + 12); for (let i = 0; i < 320; i++) { const a = r[0] + sr() * r[2], y = r[1] + sr() * r[3], l = (0.15 + sr() * 0.4) * r[3]; x.strokeStyle = sr() < 0.55 ? rgba(shade(k.hair, 0.45), 0.5) : rgba(shade(k.hair, 1.7), 0.3); x.lineWidth = 1.2 + sr() * 1.6; x.beginPath(); x.moveTo(a, y); x.lineTo(a + (sr() - 0.5) * 8, y + l); x.stroke(); } }
   x.globalCompositeOperation = 'multiply'; x.drawImage(TEX.shade, 0, 0, S, S); x.globalCompositeOperation = 'source-over'; { const r = at('head'); x.save(); x.beginPath(); x.rect(...r); x.clip(); paintHead(x, ...r, k); x.restore(); }
   const t = new T3.CanvasTexture(c); t.colorSpace = T3.SRGBColorSpace; t.anisotropy = V.aniso; return t;
 }
@@ -85,7 +87,7 @@ class Body {
   constructor(a, kit) {
     this.a = a; const style = kit.style === 'bald' ? '' : kit.style, root = this.root = new T3.Group(), bones = this.bones = DATA.offset.map(o => { const b = new T3.Bone(); b.position.set(o[0], o[1], o[2]); return b; });
     DATA.parent.forEach((p, j) => { if (p >= 0) bones[p].add(bones[j]); bones[j].quaternion.set(...DATA.bind[j].map(v => v / 10000)).normalize(); });
-    this.mat = new T3.MeshStandardMaterial({ map: kitPicture(kit), normalMap: V.folds, normalScale: new T3.Vector2(0.9, 0.9), roughness: 0.82, envMapIntensity: 0.55 });
+    this.mat = new T3.MeshStandardMaterial({ map: kitOf(kit), normalMap: V.folds, normalScale: new T3.Vector2(0.9, 0.9), roughness: 0.82, envMapIntensity: 0.55 });
     this.mat.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (vMapUv.y > 0.26 && vMapUv.y < 0.42 && vMapUv.x > 0.57) roughnessFactor = 0.95; if (vMapUv.y < 0.25) roughnessFactor = vMapUv.x > 0.45 && vMapUv.x < 0.62 ? 0.32 : 0.56; // boots and skin shine more than cloth'); }; this.mat.customProgramCacheKey = () => 'kit';
     const m = this.mesh = new T3.SkinnedMesh(bodyGeo(style), this.mat); m.frustumCulled = false; m.castShadow = V.shadows; m.receiveShadow = V.shadows; m.add(bones[0]); m.updateMatrixWorld(true); m.bind(new T3.Skeleton(bones)); root.add(m);
     const s = this.blob = new T3.Mesh(V.blobGeo, V.blobMat); s.rotation.x = -PI / 2; s.position.y = 0.03; root.add(s);
@@ -108,12 +110,12 @@ class Body {
     const up = a.up || 0; this.bones[0].position.y = DATA.offset[0][1] + this.cur[52] + up; this.blob.scale.setScalar(1 - min(0.5, up * 0.5));
     this.root.position.set(a.x, 0, a.z); this.root.rotation.y = a.face;
   }
-  free() { this.mesh.skeleton.dispose(); this.mat.map.dispose(); this.mat.dispose(); V.scene.remove(this.root); }
+  free() { this.mesh.skeleton.dispose(); this.mat.dispose(); V.scene.remove(this.root); }
 }
 const gkShirt = m => ['#f2c94c', '#4fd0ff', '#b6e23a', '#ff8a3c', '#c86bff'].map(c => [c, min(...m.teams.map(t => apart(c, t.color)))]).sort((p, q) => q[1] - p[1])[0][0]; // unlike either team
 function kitFor(a, m, kits) {
   const k = kits[a.ep.side], h = FM.hash(a.id, 'look') >>> 0, gk = a.gk, c = gk ? gkShirt(m) : k.shirt, style = ['short01', 'short01', 'medium01', 'short01', 'bald', 'medium01', 'short01', 'long01'][h % 8], skin = [0, 0, 1, 1, 2, 3, 4, 1][(h >>> 4) % 8], hair = skin > 2 ? [0, 0, 5, 1][(h >>> 8) % 4] : (h >>> 8) % 6;
-  return { gk, shirt: c, trim: gk ? '#1c2328' : k.trim, shorts: gk ? '#1c2328' : k.shorts, socks: gk ? c : k.socks, edge: gk ? c : k.edge, edge2: gk ? '#1c2328' : k.trim, look: gk ? 0 : k.look, num: a.ep.num || '', name: FM.h.surname(a.ep.name), skin: SKINS[skin], hair: HAIRS[hair], eyes: skin < 2 && h % 3 === 0 ? '#5b86a6' : skin < 2 && h % 3 === 1 ? '#6d7a4a' : '#3b2415', beard: [0, 0.25, 0, 0.5, 0.15, 0, 0.35, 0.7][(h >>> 16) % 8], style, boot: ['#1b1f23', '#eceae4', '#e2483d', '#f2c02e', '#25b6d9'][(h >>> 12) % 5] };
+  return { id: a.id, gk, shirt: c, trim: gk ? '#1c2328' : k.trim, shorts: gk ? '#1c2328' : k.shorts, socks: gk ? c : k.socks, edge: gk ? c : k.edge, edge2: gk ? '#1c2328' : k.trim, look: gk ? 0 : k.look, num: a.ep.num || '', name: FM.h.surname(a.ep.name), skin: SKINS[skin], hair: HAIRS[hair], eyes: skin < 2 && h % 3 === 0 ? '#5b86a6' : skin < 2 && h % 3 === 1 ? '#6d7a4a' : '#3b2415', beard: [0, 0.25, 0, 0.5, 0.15, 0, 0.35, 0.7][(h >>> 16) % 8], style, boot: ['#1b1f23', '#eceae4', '#e2483d', '#f2c02e', '#25b6d9'][(h >>> 12) % 5] };
 }
 function teamKit(T) { const S = FM.S, t = S && S.teams.find(x => x.name === T.name), other = t ? (t.c1.toLowerCase() === T.color.toLowerCase() ? t.c2 : t.c1) : '#ffffff', trim = abs(lum(other) - lum(T.color)) > 40 ? other : lum(T.color) > 140 ? '#14202b' : '#f2f4f2', shorts = lum(T.color) > 200 ? shade(T.color, 0.96) : trim; return { shirt: T.color, trim, shorts, edge: shorts === trim ? T.color : trim, socks: T.color, look: (FM.hash(T.name) >>> 0) % 3 }; }
 
@@ -171,8 +173,8 @@ stage.build = function () {
   const s = V.scene; r.toneMapping = T3.ACESFilmicToneMapping; r.toneMappingExposure = 1.12; r.shadowMap.enabled = V.shadows; r.shadowMap.type = T3.PCFSoftShadowMap; s.fog = new T3.Fog('#0b141d', 70, 210);
   s.background = picture(8, 256, (x, w, h) => { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#03060b'); g.addColorStop(0.6, '#0a1420'); g.addColorStop(1, '#16242f'); x.fillStyle = g; x.fillRect(0, 0, w, h); });
   { // what shiny things reflect: a dark bowl, four banks of lamps and green below
-    const e = new T3.Scene(), box = (c, k, sx, sy, sz, x, y, z) => { const m = new T3.Mesh(new T3.BoxGeometry(sx, sy, sz), new T3.MeshBasicMaterial({ color: new T3.Color(c).multiplyScalar(k), side: T3.DoubleSide })); m.position.set(x, y, z); e.add(m); }; box('#1a2733', 1, 60, 40, 60, 0, 10, 0); box('#2f6b3a', 0.9, 58, 1, 58, 0, -2, 0); for (const x of [-20, 20]) for (const z of [-20, 20]) box('#fff8ea', 26, 7, 3, 7, x, 22, z); const g = new T3.PMREMGenerator(r); s.environment = g.fromScene(e, 0.03).texture; g.dispose(); }
-  s.add(new T3.HemisphereLight('#cfe0f5', '#3d6a44', 0.75)); V.suns = [];
+    const e = new T3.Scene(), box = (c, k, sx, sy, sz, x, y, z) => { const m = new T3.Mesh(new T3.BoxGeometry(sx, sy, sz), new T3.MeshBasicMaterial({ color: new T3.Color(c).multiplyScalar(k), side: T3.DoubleSide })); m.position.set(x, y, z); e.add(m); }; box('#1a2733', 1, 60, 40, 60, 0, 10, 0); box('#3c5a42', 0.6, 58, 1, 58, 0, -2, 0); for (const x of [-20, 20]) for (const z of [-20, 20]) box('#fff8ea', 26, 7, 3, 7, x, 22, z); const g = new T3.PMREMGenerator(r); s.environment = g.fromScene(e, 0.03).texture; g.dispose(); }
+  s.add(new T3.HemisphereLight('#cfe0f5', '#5a6a58', 0.8)); V.suns = [];
   for (const [x, z, k, cast] of [[-25, 27, 2.0, 1], [27, 22, 1.25, 1], [-28, -22, 0.9, 0], [28, -22, 0.9, 0]]) { const l = new T3.DirectionalLight('#fff4e0', k); l.userData = { x, z }; s.add(l, l.target); V.suns.push(l); if (V.shadows && cast) { l.castShadow = true; l.shadow.mapSize.set(2048, 2048); const c = l.shadow.camera; c.left = c.bottom = -16; c.right = c.top = 16; c.near = 5; c.far = 95; l.shadow.bias = -0.0005; l.shadow.normalBias = 0.025; l.shadow.radius = 3; } }
   V.folds = photo(TEX.folds, true); V.turf = { tGrass: { value: photo(TEX.grass) }, uTint: { value: new T3.Color('#ffffff') }, uWet: { value: 0 } };
   const flat = (w, h, m, y) => { const q = new T3.Mesh(new T3.PlaneGeometry(w, h), m); q.rotation.x = -PI / 2; q.position.y = y; q.receiveShadow = V.shadows; s.add(q); return q; }; V.grass = flat(100, 120, turfMat(0), 0); V.grass.position.z = 50;
@@ -214,7 +216,7 @@ stage.build = function () {
 };
 // Both clubs' colours on the seats and boards, the weather on the pitch.
 stage.dress = function (m) {
-  const key = m.teams.map(t => t.name + t.color).join() + m.weather; if (V.key === key) return; V.key = key; const [c1, c2] = m.teams.map(t => t.color); rs = 99; const S = FM.S, home = S && S.teams.find(x => x.name === m.teams[0].name);
+  const key = m.teams.map(t => t.name + t.color).join() + m.weather; if (V.key === key) return; V.key = key; for (const t of wardrobe.values()) t.dispose(); wardrobe.clear(); const [c1, c2] = m.teams.map(t => t.color); rs = 99; const S = FM.S, home = S && S.teams.find(x => x.name === m.teams[0].name);
   if (V.seat) V.seat.dispose(); V.seat = picture(2048, 512, (x, w, h) => people(x, w, h, c1, home ? (home.c1.toLowerCase() === c1.toLowerCase() ? home.c2 : home.c1) : c2), [1, 1]); V.crowdMat.map = V.seat; V.crowdMat.needsUpdate = true;
   const ads = ['TOUCHLINE', m.teams[0].name.toUpperCase(), 'DUGOUT', m.teams[1].name.toUpperCase()];
   if (V.ad) V.ad.dispose(); V.ad = picture(4096, 128, (x, w, h) => { ads.forEach((t, i) => { const a = i * w / 4, col = i === 1 ? c1 : i === 3 ? c2 : i ? '#101c15' : '#ffc233'; x.fillStyle = col; x.fillRect(a, 0, w / 4, h); x.fillStyle = lum(col) > 140 ? '#10161a' : '#ffffff'; x.font = '800 92px "Big Shoulders Display", Impact, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t, a + w / 8, h / 2 + 4, w / 4 - 60); }); x.fillStyle = 'rgba(0,0,0,.16)'; for (let y = 0; y < h; y += 4) x.fillRect(0, y, w, 1); for (let q = 0; q < w; q += 4) x.fillRect(q, 0, 1, h); }, [1, 1]);
@@ -226,7 +228,9 @@ stage.weather = function (dt) {
 };
 stage.cast = (act, match) => { const kits = match.teams.map(teamKit); sd = 7; V.bodies = act.all.filter(a => a.z < 62).map(a => { const b = new Body(a, kitFor(a, match, kits)); V.scene.add(b.root); return b; }); V.net.geometry.attributes.position.array.set(V.netBase); V.net.geometry.attributes.position.needsUpdate = true; V.cheer.value = 0; };
 // Built and compiled while the teams walk out, so that the first chance starts without a hitch.
-stage.warm = m => { if (V && V.warm || !FM.ready3D()) return; if (!V) stage.build(); V.warm = true; stage.dress(m); const ep = m.teams[0].players.find(p => p.onPitch); if (!ep) return; const b = new Body({ ep, id: ep.id, gk: false, x: 0, z: 9, vx: 0, vz: 0, face: 0 }, kitFor({ ep, id: ep.id, gk: false }, m, m.teams.map(teamKit))); V.scene.add(b.root); b.update(0.01); V.r.setSize(64, 36); V.cam.position.set(0, 2, 20); V.cam.lookAt(0, 1, 0); V.cam.updateMatrixWorld(); V.r.render(V.scene, V.cam); b.free(); };
+stage.warm = m => { if (!FM.ready3D()) return; if (!V) stage.build(); stage.dress(m);
+  const kits = m.teams.map(teamKit), all = m.teams.flatMap(t => t.players.filter(p => p.onPitch)), next = () => { const ep = all.pop(); if (!ep || FM.actionOn() || m.state === 'ended') return; const t = kitOf(kitFor({ ep, id: ep.id, gk: ep.role === 'GK' }, m, kits)); if (V.r.initTexture) V.r.initTexture(t); setTimeout(next, 60); }; setTimeout(next, 200); // one shirt at a time, between two frames of the match
+  if (V.warm) return; V.warm = true; const ep = m.teams[0].players.find(p => p.onPitch); if (!ep) return; const b = new Body({ ep, id: ep.id, gk: false, x: 0, z: 9, vx: 0, vz: 0, face: 0 }, kitFor({ ep, id: ep.id, gk: false }, m, m.teams.map(teamKit))); V.scene.add(b.root); b.update(0.01); V.r.setSize(64, 36); V.cam.position.set(0, 2, 20); V.cam.lookAt(0, 1, 0); V.cam.updateMatrixWorld(); V.r.render(V.scene, V.cam); b.free(); };
 stage.light = (x, z) => { for (const l of V.suns) { l.target.position.set(x, 0, z); l.position.set(x + l.userData.x, 36, z + l.userData.z); } for (const q of V.near) { q.position.x = Math.round(V.cam.position.x); q.position.z = Math.round(V.cam.position.z - 8); } };
 stage.dots = pts => { V.dots.visible = !!(pts && pts.length); if (!V.dots.visible) return; const p = V.dots.geometry.attributes.position; pts.forEach((q, i) => p.setXYZ(i, q[0], q[1], q[2])); V.dots.geometry.setDrawRange(0, pts.length); p.needsUpdate = true; };
 stage.T3 = () => T3; void atan2; void max;
