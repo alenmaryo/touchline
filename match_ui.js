@@ -137,7 +137,7 @@ window.addEventListener('orientationchange', () => setTimeout(() => { if (demo.m
 const momentMode = () => !FM.opts.moments ? false : FM.opts.momentView !== '2d' && FM.can3D() ? '3d' : true;
 function startMatch() {
   const S = FM.S, prep = FM.prepareUserMatch(S);
-  prep.match.opts.moments = momentMode(); if (prep.match.opts.moments === '3d') FM.load3D().catch(() => {});
+  prep.match.opts.moments = momentMode(); if (prep.match.opts.moments === '3d') FM.load3D().then(() => setTimeout(() => { try { if (UI.m && UI.m.match === prep.match && !FM.actionOn()) FM.stage.warm(prep.match); } catch (e) { console.warn(e); } }, 300)).catch(() => {});
   UI.m = { prep, match: prep.match, speed: 1, paused: false, acc: 0, hold: 0, evIdx: 0, tab: 'feed', started: false, over: false, ht: false, sel: null, feed: [], hudT: 0, clk: '', flashT: 0, geom: null };
   UI.screen = 'match'; UI.sheet = null;
   FM.render();
@@ -268,7 +268,7 @@ function matchFrame(dt) {
   const M = UI.m, m = M.match;
   if (M.mp) return FM.mp.frame(M, dt);
   if (M.action) return;
-  m.opts.moments = M.speed < 4 && momentMode(); // no key moments at Max speed
+  m.opts.moments = M.speed < 4 && momentMode(); m.opts.sets = FM.opts.sets !== false; // no key moments at Max speed
   const running = M.started && !M.paused && !UI.sheet && !M.over && m.state === 'play';
   if (running) {
     if (M.hold > 0) M.hold -= dt * 1000;
@@ -361,16 +361,20 @@ function start3D(M) {
   try { FM.startAction(m, end); } catch (e) { console.error(e); FM.stopAction(); M.action = false; M.flat = true; showMoment(); }
 }
 // One chance from a made-up match, on a copy of the career: nothing in it counts.
-FM.practice = done => FM.load3D().then(() => {
+FM.practice = (done, kind) => FM.load3D().then(() => {
   if (FM.actionOn()) return; let m = null;
   for (let g = 0; g < 40 && !m; g++) {
-    const mine = FM.S, j = FM.serialize(), S = j ? JSON.parse(j) : FM.newGame(0, ''); FM.S = mine; S.rng = FM.newSeed(); const x = FM.prepareUserMatch(S).match; x.opts.moments = '3d';
+    const mine = FM.S, j = FM.serialize(), S = j ? JSON.parse(j) : FM.newGame(0, ''); FM.S = mine; S.rng = FM.newSeed(); const x = FM.prepareUserMatch(S).match; x.seed = x.rng = FM.newSeed(); x.opts.sets = false; x.opts.moments = kind && kind !== 'open' ? false : '3d'; // another match every time
+    if (kind && kind !== 'open') { // straight to a dead ball
+      const u = x.teams.findIndex(t => t.isUser), r = (a, b) => a + Math.random() * (b - a), L = FM.PITCH.L, W = FM.PITCH.W; for (let i = 0; i < 900 && x.state === 'play'; i++) x.step(); while (x.pauseT > 0 && x.state === 'play') x.step(); x.opts.moments = '3d'; x.opts.sets = true; x.lastMoment = null; x.corners3D = 0;
+      const d = r(18, 28); if (kind === 'pen') x.penalty(u, null); else if (kind === 'free') x.restart('free', u, u === 0 ? L - d : d, W / 2 + r(-13, 13)); else x.restart('corner', u, u === 0 ? L - 0.3 : 0.3, Math.random() < 0.5 ? 0.3 : W - 0.3); for (let i = 0; i < 60 && x.state === 'play'; i++) x.step(); if (x.state === 'moment' && x.moment.kind) m = x; continue;
+    }
     while (x.state !== 'ended' && x.state !== 'moment') { if (x.state === 'halftime') x.startSecondHalf(); x.step(); }
     if (x.state === 'moment') m = x;
   }
   if (!m) throw new Error('no chance'); FM.startAction(m, r => done && done(r));
 }).catch(e => { console.error(e); FM.stopAction(); FM.toast('Practice is not possible right now.'); });
-A.practice = () => FM.practice();
+A.practice = d => FM.practice(null, d.v);
 function finishMoment(aim) {
   const M = UI.m; if (!M) return; clearTimeout(M.momT);
   const el = $('#moment'); if (el) el.remove();

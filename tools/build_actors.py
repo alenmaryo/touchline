@@ -69,16 +69,16 @@ def bones(v):
         n = round(c * 255); j = n // 10; w = (n - j * 10) / 9
         if w > .01: out.append([min(j, 12), w])
     s = sum(w for _, w in out); return [(j, w / s) for j, w in out]
-# One 512px picture per player: the kit as in the original layout, and swatches in its empty bottom strip.
-SW = {'skin': (.06, .06), 'hair': (.20, .06), 'boot': (.34, .06), 'sole': (.48, .06)}
-FACE = (.60, .02, .18, .20)  # left, bottom, width, height of the painted face
+# One picture per player: the kit as in the original layout, and in its empty bottom quarter arm, knee, boot and head.
+SW = {'skin': (.94, .215), 'hair': (.94, .155), 'boot': (.94, .095), 'sole': (.94, .035)}  # plain colours, centre of each
+PATCH = {'arm': (.02, .02, .2, .21), 'knee': (.24, .02, .2, .21), 'boot': (.46, .02, .15, .21), 'head': (.63, .02, .26, .21), 'hair': (.58, .27, .4, .14)}  # left, bottom, width, height
 pos, nor, uv, si, sw, index = [], [], [], [], [], []
 lookup = {}
 def add(p, n, t, b):
     k = (key(p), tuple(round(x, 2) for x in n), tuple(round(x, 4) for x in t))
     if k not in lookup:
         lookup[k] = len(pos) // 3
-        pos.extend(round(x * 1000) for x in axis(p)); nor.extend(round(x * 100) for x in axis(n)); uv.extend(round(x * 10000) for x in t)
+        pos.extend(round(x * 1000, 1) for x in axis(p)); nor.extend(round(x * 100) for x in axis(n)); uv.extend(round(x * 10000) for x in t)
         b = (b + [(0, 0), (0, 0)])[:2] if len(b) < 2 else sorted(b, key=lambda e: -e[1])[:2]
         s = b[0][1] + b[1][1]; si.extend([b[0][0], b[1][0]]); sw.extend([round(b[0][1] / s * 100), 100 - round(b[0][1] / s * 100)])
     return lookup[k]
@@ -86,6 +86,19 @@ def normal(a, b, c):
     u = [b[i] - a[i] for i in range(3)]; v = [c[i] - a[i] for i in range(3)]
     return (u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0])
 unit = lambda n: tuple(x / (math.sqrt(sum(y * y for y in n)) or 1) for x in n)
+plus = lambda a, b, k=1: tuple(x + y * k for x, y in zip(a, b)); dot = lambda a, b: sum(x * y for x, y in zip(a, b)); half = lambda a, b: tuple((x + y) / 2 for x, y in zip(a, b))
+def blend(a, b):
+    w = {}
+    for j, k in a + b: w[j] = w.get(j, 0) + k / 2
+    return list(w.items())
+# Each triangle becomes four that follow the curve its normals describe (the edge points of a PN triangle), so that arms and shoulders are round.
+def curve(P, N, T, B):
+    def mid(i, j):
+        d = plus(P[j], P[i], -1); wi, wj = dot(d, N[i]), -dot(d, N[j])
+        p = tuple((P[i][k] + P[j][k]) / 2 - (wi * N[i][k] + wj * N[j][k]) / 8 for k in range(3)); return p, unit(half(N[i], N[j])), half(T[i], T[j]), blend(B[i], B[j])
+    v = [(P[i], N[i], T[i], B[i]) for i in range(3)] + [mid(0, 1), mid(1, 2), mid(2, 0)]; k = [add(*x) for x in v]
+    for t in ((0, 3, 5), (3, 1, 4), (5, 4, 2), (3, 4, 5)): index.extend(k[i] for i in t)
+inside = lambda r, t: (r[0] + r[2] * min(1, max(0, t[0])), r[1] + r[3] * min(1, max(0, t[1])))
 body = ase(SRC + '/objects/players/models/fullbody.ase'); smooth = {}
 for g in body:
     for f in g['f']:
@@ -93,18 +106,13 @@ for g in body:
         for i in f:
             s = smooth.setdefault((g['mat'] in (3, 5, 6), key(g['v'][i])), [0, 0, 0])
             for k in range(3): s[k] += n[k]
-head = [v for g in body if g['name'] == 'head' for v in g['v']]
-hx = max(abs(v[0]) for v in head); hz0 = min(v[2] for v in head); hz1 = max(v[2] for v in head)
 for g in body:
+    if g['name'] == 'head': continue
     for f, tf in zip(g['f'], g['tf']):
-        fn = unit(normal(*[g['v'][i] for i in f])); tri = []
-        for a, t in zip(f, tf):
-            v = g['v'][a]
-            if g['mat'] == 7: q = g['t'][t]
-            elif g['name'] == 'head' and fn[1] < -.15: q = (FACE[0] + FACE[2] * (v[0] / hx * .5 + .5), FACE[1] + FACE[3] * (v[2] - hz0) / (hz1 - hz0))
-            else: q = SW['boot' if g['mat'] == 2 else 'sole' if g['mat'] == 4 else 'skin']
-            tri.append(add(v, unit(smooth[(g['mat'] in (3, 5, 6), key(v))]), q, bones(v)))
-        index.extend(tri)
+        P = [g['v'][i] for i in f]; N = [unit(smooth[(g['mat'] in (3, 5, 6), key(v))]) for v in P]; T = [g['t'][t] for t in tf]; m = g['mat']
+        if m != 7: T = [inside(PATCH[{3: 'knee', 5: 'arm', 2: 'boot'}[m]], t) if m in (3, 5, 2) else SW['sole' if m == 4 else 'skin'] for t in T]
+        curve(P, N, T, [bones(v) for v in P])
+print({g['name']: (g['mat'], len(g['f'])) for g in body})
 # hair sits on the neck joint; one list of triangles for each style
 base, _ = anim(SRC + '/animations/base.anim.util')
 gp, gq = [], []
@@ -113,6 +121,22 @@ for j, name in enumerate(JOINTS):
     if PARENT[j] < 0: gp.append(OFFSET[j]); gq.append(q)
     else:
         P = PARENT[j]; r = qrot(gq[P], OFFSET[j]); gp.append(tuple(gp[P][i] + r[i] for i in range(3))); gq.append(qmul(gq[P], q))
+# the more detailed head and neck, wrapped in a cylinder for the painted face (front in the middle)
+r = PATCH['head']
+place = lambda v: tuple(gp[2][i] + qrot(gq[2], v)[i] for i in range(3))
+for g in ase(SRC + '/objects/players/models/head.ase'):
+    if g['name'] == 'hair': continue
+    ns = {}
+    for f in g['f']:
+        n = normal(*[g['v'][i] for i in f])
+        for i in f:
+            s = ns.setdefault(key(g['v'][i]), [0, 0, 0])
+            for k in range(3): s[k] += n[k]
+    for f in g['f']:
+        P = [g['v'][i] for i in f]; U = [math.atan2(v[0], -(v[1] + .02)) / (2 * math.pi) for v in P]
+        if max(U) - min(U) > .5: U = [u + 1 if u < 0 else u for u in U]
+        T = [(r[0] + r[2] * min(1, max(0, (u + .5))), r[1] + r[3] * min(1, max(0, (v[2] + .04) / .32))) for u, v in zip(U, P)]
+        curve([place(v) for v in P], [qrot(gq[2], unit(ns[key(v)])) for v in P], T, [[(2, 1)]] * 3)
 hair = {}
 for style in ['short01', 'medium01', 'long01']:
     hair[style] = []
@@ -124,7 +148,12 @@ for style in ['short01', 'medium01', 'long01']:
                 s = ns.setdefault(i, [0, 0, 0])
                 for k in range(3): s[k] += n[k]
         w = lambda v: tuple(gp[2][i] + qrot(gq[2], v)[i] for i in range(3))
-        for f in g['f']: hair[style].extend(add(w(g['v'][i]), qrot(gq[2], unit(ns[i])), SW['hair'], [(2, 1)]) for i in f)
+        r = PATCH['hair']
+        for f in g['f']:
+            U = [math.atan2(g['v'][i][0], -g['v'][i][1]) / (2 * math.pi) for i in f]
+            if max(U) - min(U) > .5: U = [u + 1 if u < 0 else u for u in U]
+            whole = len(index); curve([w(plus(tuple(c * .965 for c in g['v'][i]), (0, 0, .004))) for i in f], [qrot(gq[2], unit(ns[i])) for i in f], [(r[0] + r[2] * min(1, max(0, u + .5)), r[1] + r[3] * min(1, max(0, (g['v'][i][2] - .05) / .24))) for u, i in zip(U, f)], [[(2, 1)]] * 3)
+            hair[style].extend(index[whole:]); del index[whole:]
 q4 = lambda q: [round(q[0] * 10000), round(q[2] * 10000), round(-q[1] * 10000), round(q[3] * 10000)]
 clips = {}
 for name, path in CLIPS.items():
@@ -132,7 +161,7 @@ for name, path in CLIPS.items():
     c = {'n': rows['player'][-1][0], 'p': [x for k in rows['player'] for x in [k[0]] + [round(v * 1000) for v in axis(k[1:])]], 'j': [[x for k in rows[j] for x in [k[0]] + q4(k[1:])] for j in JOINTS]}
     if touch: c['hit'] = [touch[0]] + [round(v, 3) for v in axis(touch[1:])]
     clips[name] = c
-data = {'parent': PARENT, 'offset': [[round(x, 4) for x in axis(o)] for o in OFFSET], 'bind': [q4(base[j][0][1:5]) for j in JOINTS], 'pos': pos, 'nor': nor, 'uv': uv, 'si': si, 'sw': sw, 'body': index, 'hair': hair, 'face': FACE, 'swatch': SW, 'clips': clips}
+data = {'parent': PARENT, 'offset': [[round(x, 4) for x in axis(o)] for o in OFFSET], 'bind': [q4(base[j][0][1:5]) for j in JOINTS], 'pos': pos, 'nor': nor, 'uv': uv, 'si': si, 'sw': sw, 'body': index, 'hair': hair, 'patch': PATCH, 'swatch': SW, 'clips': clips}
 with open(OUT, 'w') as f:
     f.write('// Made by tools/build_actors.py from Gameplay Football (Bastiaan Konings Schuiling, public domain). Do not edit by hand.\n')
     f.write("(typeof globalThis !== 'undefined' ? globalThis : window).TOUCHLINE_ACTORS = " + json.dumps(data, separators=(',', ':')) + ';\n')

@@ -154,7 +154,7 @@ class Match {
     this.setPiece = kind;
     this.pauseT = kind === 'corner' ? 2.8 : kind === 'goalkick' ? 2 : 1.6;
     this.possess(taker);
-    this.onResume = () => { taker.decT = 0.15; };
+    this.onResume = () => { taker.decT = 0.15; if (this.wantsSet(kind, side)) this.startSet(kind, side); };
   }
 
   handleOut() {
@@ -201,7 +201,7 @@ class Match {
     if (!live) {
       this.pauseT -= DT;
       this.movePlayers(DT, false);
-      if (this.pauseT <= 0) { this.pauseT = 0; const f = this.onResume; this.onResume = null; if (f) f(); }
+      if (this.pauseT <= 0) { this.pauseT = 0; const f = this.onResume; this.onResume = null; if (f) f(); if (this.state !== 'play') return; }
       return;
     }
     this.teams[this.possSide].stats.poss += DT;
@@ -550,6 +550,16 @@ class Match {
     if (this.t - (this.lastMoment == null ? -1e9 : this.lastMoment) < (this.opts.moments === '3d' ? MOMENT_GAP_3D : MOMENT_GAP)) return false;
     return true;
   }
+  // Dead balls in 3D: every penalty, free kicks within range, and a few corners.
+  wantsSet(kind, side) {
+    if (this.opts.moments !== '3d' || this.opts.sets === false || this.moment || !this.teams[side].isUser || !['pen', 'free', 'corner'].includes(kind)) return false; if (kind === 'pen') return true;
+    const b = this.ball, gx = side === 0 ? L : 0, d = hyp(gx - b.x, W / 2 - b.y); if (kind === 'free') return d < 33 && Math.abs(gx - b.x) > 5; return (this.corners3D || 0) < 4 && this.t - (this.lastMoment == null ? -1e9 : this.lastMoment) > 240;
+  }
+  startSet(kind, side, taker, auto) {
+    const T = this.teams[side], good = p => (kind === 'corner' ? p.pas : p.sho * 0.65 + p.pas * 0.35) + (p.sp.dead ? 15 : 0); let c = taker; if (!c) for (const p of T.players) if (p.onPitch && p.role !== 'GK' && !p.injured && (!c || good(p) > good(c))) c = p; if (!c) return;
+    const b = this.ball; if (!taker && c !== b.owner) { const o = b.owner; if (o) { o.x = c.x; o.y = c.y; o.px = o.x; o.py = o.y; } c.x = c.px = b.x; c.y = c.py = b.y; c.vx = c.vy = 0; this.possess(c); this.setPiece = kind; c.decT = 0.15; }
+    this.startMoment(c, hyp((side === 0 ? L : 0) - b.x, W / 2 - b.y), 9); Object.assign(this.moment, { kind, auto: auto || null }); if (kind === 'corner') this.corners3D = (this.corners3D || 0) + 1;
+  }
   startMoment(c, dG, nd) {
     const O = this.teams[1 - c.side], gk = O.players.find(p => p.onPitch && p.role === 'GK');
     const gx = c.side === 0 ? L : 0, sgn = c.side === 0 ? 1 : -1;
@@ -564,7 +574,7 @@ class Match {
   resolveMoment(aim) {
     const mo = this.moment; if (!mo) return null;
     this.moment = null; this.state = 'play';
-    const c = mo.c;
+    const c = mo.c; if (mo.kind) { if (mo.auto) mo.auto(); return null; } // he takes it himself
     if (!aim || !c.onPitch) { this.shoot(c, mo.dG, mo.nd); return null; }
     const T = this.teams[c.side], O = this.teams[1 - c.side], gx = c.side === 0 ? L : 0, sgn = c.side === 0 ? 1 : -1;
     const power = clamp(aim.power, 0, 1.25), over = Math.max(0, power - 0.85);
@@ -594,14 +604,19 @@ class Match {
   // The moment was played out in 3D (action.js): book what happened and let the match go on from there.
   resolveAction(r) {
     const mo = this.moment; if (!mo) return;
-    this.moment = null; this.state = 'play'; this.setPiece = null;
+    this.moment = null; this.state = 'play'; this.setPiece = null; this.penPending = false; if (r.kind === 'pen') this.lastPass = null; if (r.header) this.cornerT = this.t + (r.time || 0);
     const side = mo.c.side, T = this.teams[side], O = this.teams[1 - side], b = this.ball, find = id => T.players.find(p => p.id === id) || O.players.find(p => p.id === id);
-    const time = clamp(r.time || 0, 0, 15); this.t += time; T.stats.poss += time;
+    const time = clamp(r.time || 0, 0, 20); this.t += time; T.stats.poss += time;
     for (const q of r.pos) { const p = find(q.id); if (p && p.onPitch) { p.x = p.px = q.x; p.y = p.py = q.y; p.vx = p.vy = 0; p.dribT = null; } }
     b.owner = null; b.flight = null; b.vx = b.vy = b.h = 0; b.x = b.px = r.ball.x; b.y = b.py = r.ball.y; this.lastSide = this.possSide = side;
     for (const q of r.passes) {
       const from = find(q.from), to = find(q.to); from.st.passes++; T.stats.passes++; this.lastPasser = from;
       if (q.ok) { from.st.passOk++; T.stats.passOk++; this.lastPass = { from, to, t: this.t }; }
+    }
+    for (const q of r.shots || []) { // shots that came back into play
+      const p = find(q.by), k = find(q.block), gk = O.players.find(x => x.onPitch && x.role === 'GK'), S = surname(p.name); p.st.shots++; T.stats.shots++; if (k) k.st.blocks = (k.st.blocks || 0) + 1;
+      if (q.outcome === 'saved') { p.st.sot++; T.stats.sot++; if (gk) { gk.st.saves++; O.stats.saves++; } this.ev('save', side, `${gk ? surname(gk.name) : 'The keeper'} can only push ${S}'s shot away.`, { pid: p.id }); }
+      else if (q.wood) this.ev('miss', side, `${S} hits the ${q.wood}!`, { pid: p.id }); else this.ev('block', side, `${S}'s effort is blocked.`, { pid: p.id });
     }
     const c = find(r.hero), by = find(r.by);
     if (r.type === 'shot') {
@@ -612,7 +627,8 @@ class Match {
       this.shotResolve({ from: c, outcome: r.outcome, wood: r.wood, side });
       if (!b.owner && !b.flight && this.pauseT <= 0) this.checkOut();
     } else if (r.type === 'foul') this.foul(by, c, true);
-    else if (r.type === 'out') { b.x = r.out.x; b.y = r.out.y; if (!this.checkOut()) b.vx = 0; }
+    else if (r.type === 'time' && r.loose) this.lastSide = O.side; // nobody has it yet
+    else if (r.type === 'out') { if (r.last === 'D') this.lastSide = O.side; b.x = r.out.x; b.y = r.out.y; if (!this.checkOut()) b.vx = 0; }
     else {
       if (r.type === 'tackle') { by.st.tackles++; O.stats.tackles++; this.ev('tackle', by.side, `${surname(by.name)} wins the ball from ${surname(c.name)}.`); }
       this.possess(by); if (by.role === 'GK') { by.decT = 1.6; this.setPiece = 'goalkick'; }
@@ -765,7 +781,8 @@ class Match {
     if (gk) { gk.x = goalX + (side === 0 ? -0.6 : 0.6); gk.y = W / 2; gk.vx = gk.vy = 0; }
     const b = this.ball; b.x = spot; b.y = W / 2; b.vx = b.vy = 0;
     this.possess(taker); this.pauseT = 3.5; this.setPiece = 'pen'; this.penPending = true;
-    this.onResume = () => {
+    this.onResume = () => { if (this.wantsSet('pen', side)) this.startSet('pen', side, taker, strike); else strike(); };
+    const strike = () => {
       this.penPending = false;
       const gkv = gk ? gk.gk : 35;
       const pg = clamp(0.76 * (0.9 + taker.sho / 500) / pow(gkv / 70, 0.3) + (taker.sp.dead ? 0.05 : 0) + (taker.p.h ? (taker.p.h[3] - 11) * 0.005 : 0), 0.55, 0.93);
