@@ -62,13 +62,47 @@ weights = {}
 for g in ase(SRC + '/objects/players/models/fullbody2.ase'):
     for f, cf in zip(g['f'], g['cf']):
         for a, c in zip(f, cf): weights[key(g['v'][a])] = g['c'][c]
+cloth = {}
 def bones(v):
+    if key(v) in cloth: return cloth[key(v)]
     out = []
     near = min(weights, key=lambda k: sum((a - b) ** 2 for a, b in zip(k, v)))  # the two files differ in the last digit
     for c in weights[near]:
         n = round(c * 255); j = n // 10; w = (n - j * 10) / 9
         if w > .01: out.append([min(j, 12), w])
     s = sum(w for _, w in out); return [(j, w / s) for j, w in out]
+MIRROR = [0, 1, 2, 5, 6, 3, 4, 10, 11, 12, 7, 8, 9]
+def tailor(geoms):
+    """Ties the shirt to the bones again. In the original data part of the left sleeve hangs on the neck, and raised arms pull the name on the back along."""
+    near = {}; w = {}; ramp = lambda x, a, b: (lambda t: t * t * (3 - 2 * t))(min(1, max(0, (x - a) / (b - a))))
+    for g in geoms:
+        if g['mat'] != 7: continue
+        for f in g['f']:
+            k = [key(g['v'][i]) for i in f]
+            for a in k:
+                if a[2] > 1.05: near.setdefault(a, set()).update(b for b in k if b != a and b[2] > 1.05)
+    for g in geoms:  # inner seam of the shorts: each side goes with its own leg, so that the thighs do not come through
+        if g['name'] != 'body': continue
+        for v in map(key, g['v']):
+            if .65 < v[2] < 1 and {j for j, _ in bones(v)} == {7, 10}: r = ramp(abs(v[0]), -.045, .045); cloth[v] = [(7 if v[0] > 0 else 10, r), (10 if v[0] > 0 else 7, 1 - r)]
+    right = [k for k in near if k[0] <= 0]
+    for k in near:
+        q = min(right, key=lambda r: (r[0] + abs(k[0])) ** 2 + (r[1] - k[1]) ** 2 + (r[2] - k[2]) ** 2); d = {}
+        for j, x in bones(q):
+            if j == 2 and abs(k[0]) > .09: j = 1
+            if j == 5: y = x * ramp(abs(k[0]), .1, .21); d[1] = d.get(1, 0) + x - y; x = y
+            j = MIRROR[j] if k[0] > 0 else j; d[j] = d.get(j, 0) + x
+        w[k] = d
+    for _ in range(2):
+        nw = {}
+        for k, d in w.items():
+            e = {j: x * .5 for j, x in d.items()}; m = near[k] or {k}
+            for b in m:
+                for j, x in w[b].items(): e[j] = e.get(j, 0) + x * .5 / len(m)
+            nw[k] = e
+        w = nw
+    for k, d in w.items():
+        t = sorted(d.items(), key=lambda e: -e[1])[:3]; s = sum(x for _, x in t); cloth[k] = [(j, x / s) for j, x in t]
 # One picture per player: the kit as in the original layout, and in its empty bottom quarter arm, knee, boot and head.
 SW = {'skin': (.94, .215), 'hair': (.94, .155), 'boot': (.94, .095), 'sole': (.94, .035)}  # plain colours, centre of each
 PATCH = {'arm': (.02, .02, .2, .21), 'knee': (.24, .02, .2, .21), 'boot': (.46, .02, .15, .21), 'head': (.63, .02, .26, .21), 'hair': (.58, .27, .4, .14)}  # left, bottom, width, height
@@ -79,8 +113,8 @@ def add(p, n, t, b):
     if k not in lookup:
         lookup[k] = len(pos) // 3
         pos.extend(round(x * 1000, 1) for x in axis(p)); nor.extend(round(x * 100) for x in axis(n)); uv.extend(round(x * 10000) for x in t)
-        b = (b + [(0, 0), (0, 0)])[:2] if len(b) < 2 else sorted(b, key=lambda e: -e[1])[:2]
-        s = b[0][1] + b[1][1]; si.extend([b[0][0], b[1][0]]); sw.extend([round(b[0][1] / s * 100), 100 - round(b[0][1] / s * 100)])
+        b = (sorted(b, key=lambda e: -e[1]) + [(0, 0)] * 3)[:3]; s = sum(w for _, w in b); r = [round(w / s * 100) for _, w in b]; r[0] = 100 - r[1] - r[2]
+        si.extend(j for j, _ in b); sw.extend(r)
     return lookup[k]
 def normal(a, b, c):
     u = [b[i] - a[i] for i in range(3)]; v = [c[i] - a[i] for i in range(3)]
@@ -99,7 +133,7 @@ def curve(P, N, T, B):
     v = [(P[i], N[i], T[i], B[i]) for i in range(3)] + [mid(0, 1), mid(1, 2), mid(2, 0)]; k = [add(*x) for x in v]
     for t in ((0, 3, 5), (3, 1, 4), (5, 4, 2), (3, 4, 5)): index.extend(k[i] for i in t)
 inside = lambda r, t: (r[0] + r[2] * min(1, max(0, t[0])), r[1] + r[3] * min(1, max(0, t[1])))
-body = ase(SRC + '/objects/players/models/fullbody.ase'); smooth = {}
+body = ase(SRC + '/objects/players/models/fullbody.ase'); smooth = {}; tailor(body)
 for g in body:
     for f in g['f']:
         n = normal(*[g['v'][i] for i in f])

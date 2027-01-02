@@ -38,11 +38,16 @@ function mix(a, b, k, out) {
   for (let j = 0; j < 52; j += 4) { let d = 0; for (let q = 0; q < 4; q++) d += a[j + q] * b[j + q]; const s = d < 0 ? -1 : 1; let l = 0; for (let q = 0; q < 4; q++) { const v = a[j + q] * (1 - k) + b[j + q] * k * s; out[j + q] = v; l += v * v; } l = sqrt(l) || 1; for (let q = 0; q < 4; q++) out[j + q] /= l; }
   out[52] = a[52] * (1 - k) + b[52] * k;
 }
-const geos = {};
+const geos = {}, HALF = 10; // bones 13 to 22 turn half as far as joints 3 to 12
 function bodyGeo(style) {
   if (geos[style]) return geos[style];
   const g = new T3.BufferGeometry(), n = DATA.pos.length / 3, sk = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
-  for (let i = 0; i < n; i++) { sk[i * 4] = DATA.si[i * 2]; sk[i * 4 + 1] = DATA.si[i * 2 + 1]; sw[i * 4] = DATA.sw[i * 2] / 100; sw[i * 4 + 1] = DATA.sw[i * 2 + 1] / 100; }
+  for (let i = 0; i < n; i++) {
+    const w = {}, put = (j, v) => { if (v > 0.004) w[j] = (w[j] || 0) + v; }; for (let q = 0; q < 3; q++) put(DATA.si[i * 3 + q], DATA.sw[i * 3 + q] / 100);
+    // Where two bones share a point, a bone that turns half as far takes it: cloth and skin keep their width in a deep bend.
+    for (let c = 3; c < 13; c++) { const p = DATA.parent[c], a = w[c] || 0, b = w[p] || 0; if (!a || !b) continue; const h = 2 * min(a, b); delete w[c]; delete w[p]; put(c, a - h / 2); put(p, b - h / 2); put(HALF + c, h); }
+    const t = Object.entries(w).filter(e => e[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 4), s = t.reduce((a, e) => a + e[1], 0); t.forEach((e, q) => { sk[i * 4 + q] = +e[0]; sw[i * 4 + q] = e[1] / s; });
+  }
   g.setAttribute('position', new T3.Float32BufferAttribute(DATA.pos.map(v => v / 1000), 3)); g.setAttribute('normal', new T3.Float32BufferAttribute(DATA.nor.map(v => v / 100), 3)); g.setAttribute('uv', new T3.Float32BufferAttribute(DATA.uv.map(v => v / 10000), 2));
   g.setAttribute('skinIndex', new T3.BufferAttribute(sk, 4)); g.setAttribute('skinWeight', new T3.BufferAttribute(sw, 4)); g.setIndex(DATA.body.concat(DATA.hair[style] || []));
   return geos[style] = g;
@@ -87,6 +92,7 @@ class Body {
   constructor(a, kit) {
     this.a = a; const style = kit.style === 'bald' ? '' : kit.style, root = this.root = new T3.Group(), bones = this.bones = DATA.offset.map(o => { const b = new T3.Bone(); b.position.set(o[0], o[1], o[2]); return b; });
     DATA.parent.forEach((p, j) => { if (p >= 0) bones[p].add(bones[j]); bones[j].quaternion.set(...DATA.bind[j].map(v => v / 10000)).normalize(); });
+    for (let j = 3; j < 13; j++) { const b = bones[HALF + j] = bones[j].clone(false); bones[DATA.parent[j]].add(b); b.rest = bones[j].quaternion.clone(); }
     this.mat = new T3.MeshStandardMaterial({ map: kitOf(kit), normalMap: V.folds, normalScale: new T3.Vector2(0.9, 0.9), roughness: 0.82, envMapIntensity: 0.55 });
     this.mat.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (vMapUv.y > 0.26 && vMapUv.y < 0.42 && vMapUv.x > 0.57) roughnessFactor = 0.95; if (vMapUv.y < 0.25) roughnessFactor = vMapUv.x > 0.45 && vMapUv.x < 0.62 ? 0.32 : 0.56; // boots and skin shine more than cloth'); }; this.mat.customProgramCacheKey = () => 'kit';
     const m = this.mesh = new T3.SkinnedMesh(bodyGeo(style), this.mat); m.frustumCulled = false; m.castShadow = V.shadows; m.receiveShadow = V.shadows; m.add(bones[0]); m.updateMatrixWorld(true); m.bind(new T3.Skeleton(bones)); root.add(m);
@@ -107,6 +113,7 @@ class Body {
     if (!this.clip) this.gait(dt);
     if (this.bl < 1) { this.bl = min(1, this.bl + dt / this.bd); const k = this.bl * this.bl * (3 - 2 * this.bl); mix(this.was, this.to, k, this.cur); } else this.cur.set(this.to);
     for (let j = 0; j < 13; j++) this.bones[j].quaternion.set(this.cur[j * 4], this.cur[j * 4 + 1], this.cur[j * 4 + 2], this.cur[j * 4 + 3]);
+    for (let j = 3; j < 13; j++) { const q = this.bones[j].quaternion, h = this.bones[HALF + j], r = h.rest, k = q.dot(r) < 0 ? -1 : 1; h.quaternion.set(r.x + q.x * k, r.y + q.y * k, r.z + q.z * k, r.w + q.w * k).normalize(); }
     const up = a.up || 0; this.bones[0].position.y = DATA.offset[0][1] + this.cur[52] + up; this.blob.scale.setScalar(1 - min(0.5, up * 0.5));
     this.root.position.set(a.x, 0, a.z); this.root.rotation.y = a.face;
   }
